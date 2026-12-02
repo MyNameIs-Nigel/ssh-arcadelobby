@@ -3,7 +3,7 @@ package server
 import (
 	"sync"
 
-	"github.com/charmbracelet/ssh"
+	"charm.land/ssh"
 )
 
 // A transport context is shared by SSH channels. Lobby identity and preference

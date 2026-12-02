@@ -6,8 +6,8 @@ import (
 	"runtime"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/ssh"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/ssh"
 )
 
 // windowsPtyOptions compensates for wish lacking Windows host support for

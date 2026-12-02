@@ -15,10 +15,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"charm.land/ssh"
 	"charm.land/wish/v2"
 	"charm.land/wish/v2/logging"
 	"charm.land/wish/v2/ratelimiter"
-	"github.com/charmbracelet/ssh"
 	gossh "golang.org/x/crypto/ssh"
 	"golang.org/x/time/rate"
 

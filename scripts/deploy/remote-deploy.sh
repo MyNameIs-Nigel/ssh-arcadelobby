@@ -1,5 +1,7 @@
 #!/bin/sh
-# Runs on the EC2 host via SSM. Keep this script identical in all four repos.
+# Runs on the EC2 host via SSM. Keep this script identical in every fleet repo
+# (ssh-arcadelobby, ssh-farm, ssh-moonminer, ssh-bulletin); test_deploy.py
+# exercises it and is shared the same way.
 set -eu
 : "${SERVICE:?}" "${IMAGE:?}" "${VERSION:?}"
 case "$SERVICE" in
@@ -7,12 +9,16 @@ case "$SERVICE" in
   farm) REPO=ssh-farm; IMAGE_KEY=FARM_IMAGE ;;
   moonminer) REPO=ssh-moonminer; IMAGE_KEY=MOONMINER_IMAGE ;;
   chess) REPO=ssh-chess; IMAGE_KEY=CHESS_IMAGE ;;
+  bulletin) REPO=ssh-bulletin; IMAGE_KEY=BULLETIN_IMAGE ;;
   *) echo 'Unknown service' >&2; exit 1 ;;
 esac
 IMAGE_REPO="ghcr.io/mynameis-nigel/$REPO"
 printf '%s\n' "$IMAGE" | grep -Eq "^${IMAGE_REPO}@sha256:[0-9a-f]{64}$"
 printf '%s\n' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 cd "${COMPOSE_DIR:-/srv/ssharcade}"
+# Compose prefers a shell variable over .env: an inherited image key would
+# silently override the pin written below.
+unset "$IMAGE_KEY"
 # GitHub concurrency is repository-scoped; the host lock covers the whole fleet.
 exec 9>.deploy.lock
 flock -w 600 9
@@ -28,7 +34,11 @@ done
 set_image() {
   target=$(mktemp .env.XXXXXX)
   # Preserve unrelated settings, without printing them to SSM logs.
-  if [ -f .env ]; then awk -v key="$IMAGE_KEY" 'index($0, key "=") != 1' .env > "$target"; fi
+  # Drop every spelling of the key Compose accepts (`export KEY=`, `KEY =`,
+  # `KEY: v`), not only `KEY=`, so no stale pin survives beside the new one.
+  if [ -f .env ]; then
+    awk -v key="$IMAGE_KEY" '$0 !~ ("^[[:space:]]*(export[[:space:]]+)?" key "([[:space:]]*[=:]|[[:space:]]*$)")' .env > "$target"
+  fi
   printf '%s=%s\n' "$IMAGE_KEY" "$1" >> "$target"
   chmod 600 "$target"
   mv "$target" .env

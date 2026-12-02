@@ -32,7 +32,7 @@ scan_target() {
 
   case "$status" in
     0) result="Scanned" ;;
-    3) result="Fixable critical findings"; failed=true ;;
+    3) result="Fixable findings"; failed=true ;;
     *)
       summary_row "$label" "\`$digest\`" "-" "-" "Scanner error"
       failed=true
@@ -48,7 +48,7 @@ scan_target() {
 {
   echo '### Published image scan'
   echo
-  echo 'Fixable critical findings fail the scan. High and unfixed critical findings are reported.'
+  echo 'Fixable HIGH and CRITICAL findings fail the scan. Unfixed ones are reported.'
   echo
   echo '| Image | Digest | High | Critical | Result |'
   echo '| --- | --- | ---: | ---: | --- |'

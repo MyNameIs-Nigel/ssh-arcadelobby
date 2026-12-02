@@ -1,11 +1,13 @@
 package server
 
 import (
-	"github.com/charmbracelet/ssh"
-	"github.com/mynameis-nigel/ssh-arcadelobby/internal/identity"
-	gossh "golang.org/x/crypto/ssh"
 	"io"
 	"strings"
+
+	"charm.land/ssh"
+	gossh "golang.org/x/crypto/ssh"
+
+	"github.com/mynameis-nigel/ssh-arcadelobby/internal/identity"
 )
 
 const authKindExtension = "arcade-auth-kind"
