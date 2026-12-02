@@ -4,7 +4,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/charmbracelet/ssh"
+	"charm.land/ssh"
 )
 
 // inputPump owns every read from the SSH session for the connection's
