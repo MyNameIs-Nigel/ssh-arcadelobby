@@ -19,6 +19,7 @@ p.write_text(json.dumps(state))
 service=os.environ['SERVICE']; key=service.upper()+'_IMAGE'
 def image():
     if state.get('legacy'): return 'legacy:latest'
+    if key in os.environ: return os.environ[key]  # Compose: shell beats .env
     text = Path('.env').read_text() if Path('.env').exists() else ''
     fallback = os.environ['IMAGE'].split('@')[0]+':latest' if state.get('default_cached') else 'legacy:latest'
     return dict(line.split('=',1) for line in text.splitlines() if '=' in line).get(key,fallback)
@@ -48,7 +49,7 @@ else: raise SystemExit('unexpected docker call: '+str(args))
 '''
 
 class DeployTest(unittest.TestCase):
-    def run_deploy(self, service='farm', **flags):
+    def run_deploy(self, service='farm', env_text=None, environ=None, **flags):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         path = Path(self.temp.name)
@@ -63,12 +64,14 @@ class DeployTest(unittest.TestCase):
         state = {'image': self.old_image, 'version': '1.2.3', 'calls': [], **flags}
         (path/'state.json').write_text(json.dumps(state))
         if not flags.get('first') and not flags.get('default_cached'):
-            (path/'.env').write_text(f'UNRELATED=keep\nCHESS_IMAGE=pinned-chess\n{service.upper()}_IMAGE={self.old_image}\n')
+            (path/'.env').write_text(env_text if env_text is not None else
+                f'UNRELATED=keep\nCHESS_IMAGE=pinned-chess\n{service.upper()}_IMAGE={self.old_image}\n')
         for file in ['docker-compose.yml','games.toml','Caddyfile']: (path/file).write_text('old '+file)
         self.inode = (path/'games.toml').stat().st_ino
         env = {**os.environ, 'PATH': str(binpath)+os.pathsep+os.environ['PATH'],
                'MOCK_STATE': str(path/'state.json'), 'COMPOSE_DIR': str(path),
-               'SERVICE': service, 'IMAGE': self.new_image, 'VERSION': '2.4.3', 'PROBE_ATTEMPTS': '1'}
+               'SERVICE': service, 'IMAGE': self.new_image, 'VERSION': '2.4.3', 'PROBE_ATTEMPTS': '1',
+               **(environ or {})}
         for variable, file in [('COMPOSE_B64','docker-compose.yml'),('GAMES_B64','games.toml'),('CADDY_B64','Caddyfile')]:
             env[variable] = base64.b64encode(('new '+file).encode()).decode()
         result = subprocess.run(['sh',str(SCRIPT)], env=env, text=True, capture_output=True)
@@ -135,6 +138,27 @@ class DeployTest(unittest.TestCase):
         self.assertNotEqual(self.run_deploy(legacy=True).returncode, 0)
         self.assertFalse(any(call[:2]==['compose','up'] for call in self.state['calls']))
         self.assertIn('FARM_IMAGE='+self.old_image, (self.path/'.env').read_text())
+
+    def test_bulletin_rolls_out_by_digest(self):
+        result = self.run_deploy('bulletin')
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn('BULLETIN_IMAGE='+self.new_image, (self.path/'.env').read_text())
+        starts = [call for call in self.state['calls'] if call[:2] == ['compose','up']]
+        self.assertEqual(starts, [['compose','up','-d','--no-deps','--pull','never','bulletin']])
+
+    def test_every_spelling_of_the_old_pin_is_replaced(self):
+        stale = 'ghcr.io/mynameis-nigel/ssh-farm@sha256:' + 'd'*64
+        result = self.run_deploy(env_text=f'UNRELATED=keep\nexport FARM_IMAGE={stale}\nFARM_IMAGE = {stale}\nFARM_IMAGES=keep\n')
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        env = (self.path/'.env').read_text()
+        self.assertNotIn(stale, env)
+        self.assertIn('FARM_IMAGES=keep', env)
+        self.assertEqual(env.count('FARM_IMAGE='), 1)
+
+    def test_inherited_image_variable_cannot_override_the_pin(self):
+        result = self.run_deploy(environ={'FARM_IMAGE': 'ghcr.io/mynameis-nigel/ssh-farm:latest'})
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertEqual(self.state['image'], self.new_image)
 
     def test_router_sync_preserves_bind_mount_inode(self):
         result = self.run_deploy('router')
