@@ -9,3 +9,5 @@
 /Dockerfile                 @MyNameIs-Nigel
 /entrypoint.sh              @MyNameIs-Nigel
 /etc/litestream.yml         @MyNameIs-Nigel
+# Build-only module that decides which litestream binary supervises durability.
+/build/litestream/          @MyNameIs-Nigel

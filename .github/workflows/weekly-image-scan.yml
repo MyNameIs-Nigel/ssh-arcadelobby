@@ -41,9 +41,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            build/litestream/go.sum
       - name: Check reachable Go vulnerabilities
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
@@ -66,3 +69,8 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+      - name: Check the litestream build module
+        # litestream ships in the image but is its own module, which `./...`
+        # does not reach.
+        working-directory: build/litestream
+        run: '"$RUNNER_TEMP/bin/govulncheck" github.com/benbjohnson/litestream/cmd/litestream'
