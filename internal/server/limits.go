@@ -2,11 +2,13 @@ package server
 
 import (
 	"fmt"
-	"github.com/charmbracelet/ssh"
-	"github.com/mynameis-nigel/ssh-arcadelobby/internal/identity"
 	"io"
 	"net"
 	"sync"
+
+	"charm.land/ssh"
+
+	"github.com/mynameis-nigel/ssh-arcadelobby/internal/identity"
 )
 
 // SessionLimits reserves part of the global budget for keyed players and

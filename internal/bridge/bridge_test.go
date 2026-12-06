@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/ssh"
 	"charm.land/wish/v2"
-	"github.com/charmbracelet/ssh"
 	gossh "golang.org/x/crypto/ssh"
 
 	"github.com/mynameis-nigel/ssh-arcadelobby/internal/identity"

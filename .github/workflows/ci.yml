@@ -1,10 +1,13 @@
 name: CI
 
+# pull_request (never pull_request_target): a fork PR gets a read-only token
+# and no secrets. It tests the merge result, which is what actually ships.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  merge_group: # so a merge queue can be switched on without touching this file
   workflow_dispatch:
 
 concurrency:
@@ -30,10 +33,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@d583c34f0599d37dbac4a198b9c83201be380893 # v9.3.0
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
           only-new-issues: true
@@ -42,19 +45,29 @@ jobs:
   supply-chain:
     name: Supply chain
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The litestream govulncheck builds a call graph over the cloud SDKs it
+    # links, which is minutes of work on its own.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            build/litestream/go.sum
       - name: govulncheck
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           "$RUNNER_TEMP/bin/govulncheck" ./...
+      - name: govulncheck (litestream build module)
+        # litestream ships in the image but is its own module, which `./...`
+        # does not reach.
+        working-directory: build/litestream
+        run: '"$RUNNER_TEMP/bin/govulncheck" github.com/benbjohnson/litestream/cmd/litestream'
       - name: gitleaks
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
@@ -69,10 +82,13 @@ jobs:
     needs: [verify, lint, supply-chain]
     if: ${{ always() }}
     steps:
-      - name: Require all verification jobs to pass
+      - name: Require every CI job to pass
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           for result in $RESULTS; do
-            test "$result" = success
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::a required CI job ended $result"; exit 1 ;;
+            esac
           done

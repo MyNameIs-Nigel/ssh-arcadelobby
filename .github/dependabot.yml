@@ -12,6 +12,12 @@ updates:
     patterns: ["*"]
     multi-ecosystem-group: weekly-dependencies
 
+  # Build-only module that pins the Litestream binary and its security floors.
+  - package-ecosystem: gomod
+    directory: /build/litestream
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
+
   - package-ecosystem: github-actions
     directory: /
     patterns: ["*"]
@@ -21,3 +27,11 @@ updates:
     directories: ["/", "/deploy"]
     patterns: ["*"]
     multi-ecosystem-group: weekly-dependencies
+    ignore:
+      # A Go minor release is an upgrade to do on purpose, not a weekly bump.
+      # CI's setup-go reads go.mod, so bumping only the Dockerfile's builder
+      # ships a binary from a toolchain no test ever ran on. go.mod,
+      # build/litestream/go.mod and every `FROM golang:` line move together,
+      # by hand. Patch releases, which carry the security fixes, still arrive.
+      - dependency-name: golang
+        update-types: ["version-update:semver-minor"]
