@@ -7,6 +7,12 @@
 # Seconds a write may lag replication before the check calls it stale. Also the
 # window in which a just-restarted container is excused for having no WAL yet.
 # GRACE=900
+#
+# Games that upload less often need a wider window, or every write pages. Each
+# game's entrypoint.sh sets its cadence (LITESTREAM_SYNC_INTERVAL); keep these at
+# that cadence plus ~15 minutes. Defaults baked into the script:
+# GRACE_router=2700
+# GRACE_moonminer=2700
 
 # Where a failure is announced. UNSET BY DEFAULT, which means failures are
 # recorded in the journal and page nobody — fine for a check you are actively

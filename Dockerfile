@@ -24,11 +24,12 @@ RUN mkdir -p /out/data-dir && chown 65532:65532 /out/data-dir
 # published image` fails the release on HIGH, so a stale upstream binary was
 # holding up deploys of unrelated changes.
 #
-# Bumping the tag alone does not fix that: 0.5.17 still pins x/crypto v0.52.0,
-# x/net v0.55.0 and grpc v1.82.1, all of which have fixed HIGH advisories.
-# Building here puts litestream on the same toolchain as the game binary (so
-# stdlib fixes arrive with the builder bump above, once, for both) and lets
-# the transitive bumps that upstream has not taken yet be reviewed as a diff.
+# Bumping the tag alone did not fix that: 0.5.17 still pinned x/crypto v0.52.0,
+# x/net v0.55.0 and grpc v1.82.1. Upstream caught up on those in 0.5.19, but
+# the reason to build here stands: it puts litestream on the same toolchain as
+# the game binary (so stdlib fixes arrive with the builder bump above, once,
+# for both) and lets any transitive bump upstream has not taken yet be
+# reviewed as a diff (lz4, as of 0.5.19 — see build/litestream/go.mod).
 #
 # The version and every transitive checksum live in build/litestream/go.mod
 # and go.sum — a build-only module that nothing imports. Nothing is vendored
