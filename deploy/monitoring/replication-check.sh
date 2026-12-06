@@ -38,6 +38,12 @@ AWSCLI=(aws --cli-connect-timeout 5 --cli-read-timeout 10)
 BUCKET="${BUCKET:-ssharcade-snoigel-data}"
 REGION="${AWS_REGION:-us-east-1}"
 GRACE="${GRACE:-900}"        # seconds a write may lag replication before alerting
+# Each game's entrypoint sets its own upload cadence (LITESTREAM_SYNC_INTERVAL),
+# so a write may legitimately sit unreplicated for that long. Grace has to cover
+# the cadence plus a margin or every quiet-cadence game pages on every write.
+# GRACE_<game> overrides per game; GRACE covers the rest (farm 1m, chess 5m).
+GRACE_router="${GRACE_router:-2700}"         # router uploads every 30m
+GRACE_moonminer="${GRACE_moonminer:-2700}"   # moonminer uploads every 30m
 GAMES="${GAMES:-farm moonminer chess router}"
 
 now=$(date -u +%s)
@@ -48,6 +54,8 @@ for g in $GAMES; do
 		router) vol="ssharcade_arcade-router-data"; db="arcade.db" ;;
 		*)      vol="ssharcade_${g}-data";          db="${g}.db"   ;;
 	esac
+	grace_var="GRACE_${g}"
+	grace="${!grace_var:-$GRACE}"
 
 	# Newest RAW WAL object. Compaction tiers are deliberately excluded.
 	wal_ts=$("${AWSCLI[@]}" s3api list-objects-v2 --bucket "$BUCKET" --region "$REGION" \
@@ -83,17 +91,17 @@ for g in $GAMES; do
 		up_age=999999
 	fi
 
-	if [ "$up_age" -lt "$GRACE" ] && [ "$wal_age" -gt "$GRACE" ]; then
+	if [ "$up_age" -lt "$grace" ] && [ "$wal_age" -gt "$grace" ]; then
 		# Recently restarted with no WAL since. Explainable, not evidence of a
 		# fault — but say so rather than printing a bare "ok", because this is
 		# also the window in which a genuine failure would be invisible.
 		printf 'ok:     %-10s restarted %ss ago, no writes since (wal %ss) — recheck after %ss\n' \
-			"$g" "$up_age" "$wal_age" "$GRACE"
-	elif [ "$db_age" -gt "$GRACE" ]; then
+			"$g" "$up_age" "$wal_age" "$grace"
+	elif [ "$db_age" -gt "$grace" ]; then
 		# Nothing written recently. Replication having nothing to do is correct,
 		# not a fault. This is the quiet-game case that must never page.
 		printf 'ok:     %-10s idle (db untouched %ss, wal %ss)\n' "$g" "$db_age" "$wal_age"
-	elif [ "$wal_age" -le "$GRACE" ]; then
+	elif [ "$wal_age" -le "$grace" ]; then
 		printf 'ok:     %-10s replicating (db %ss, wal %ss)\n' "$g" "$db_age" "$wal_age"
 	else
 		# The database changed but no WAL object followed it. This is failure mode 1.

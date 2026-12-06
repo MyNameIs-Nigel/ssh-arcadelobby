@@ -68,6 +68,16 @@ where a genuine failure would be invisible:
 ok:     chess      restarted 240s ago, no writes since (wal 109314s) — recheck after 900s
 ```
 
+### Per-game grace
+
+Each game uploads on its own cadence (`LITESTREAM_SYNC_INTERVAL`, defaulted in
+that game's `entrypoint.sh`), so a write can legitimately sit unreplicated for
+up to that long. `GRACE` (900s) covers farm (1m) and chess (5m); router and
+moonminer upload every 30m and get `GRACE_router` / `GRACE_moonminer` = 2700s.
+Change a game's cadence and its grace together. Bulletin uploads once a day
+and is not watched here: at that cadence, "written but not replicated" is the
+normal state for most of the day.
+
 ## Alerting is not finished
 
 Out of the box a failure is written to the journal and **pages nobody**. Making
@@ -94,7 +104,8 @@ journal rather than failing silently.
 systemctl list-timers replication-check.timer     # when it next runs
 systemctl start replication-check.service         # run it now
 journalctl -u replication-check.service -f        # watch it
-GRACE=3000 /usr/local/bin/replication-check.sh    # widen the window by hand
+GRACE=3000 /usr/local/bin/replication-check.sh    # widen the default window by hand
+GRACE_moonminer=7200 /usr/local/bin/replication-check.sh  # or one game's
 ```
 
 Exit codes: `0` everything healthy or explainably quiet, `1` at least one game

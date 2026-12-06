@@ -23,17 +23,54 @@ game process in its container and continuously streams WAL frames to S3:
 ┌─ game container ────────────────────────────┐
 │ entrypoint:                                  │
 │  1. restore host key from s3://…/keys/<game>/ (if volume empty)
-│  2. litestream restore -if-db-not-exists     │      ~1s lag
+│  2. litestream restore -if-db-not-exists     │   per-game cadence
 │  3. litestream replicate -exec /app/<game> ──┼──► s3://<bucket>/<game>/db
 └──────────────────────────────────────────────┘      (versioned bucket)
 ```
 
-- **RPO** (worst-case loss): seconds — litestream syncs every ~1 s; combined
-  with 30 s autosaves, a catastrophic instance loss costs at most one
-  autosave interval of play.
+- **RPO** (worst-case loss): per game, from one minute (farm) to a day
+  (bulletin) — see [Replication cadence](#replication-cadence). That is the
+  loss on an outright crash only: a deploy or restart loses nothing, because
+  litestream's final sync on a graceful stop uploads whatever is pending.
 - **RTO**: minutes — new instance, compose up, entrypoints self-restore.
 - **The game binary needs zero code changes.** Durability is entirely
   container plumbing; the store specs in every repo stand as written.
+
+## Replication cadence
+
+Decided 2026-12. The operator accepts losing up to 30 minutes of play on an
+outright instance crash, and up to a day of bulletin posts. Each repo picks
+its own point inside that from what its database holds:
+
+| Repo | Upload every | Compaction levels | L0 check | Holds |
+| --- | --- | --- | --- | --- |
+| `ssh-farm` | 1m | 5m / 1h / 6h | 5m | the game people actually play; autosaves every 30s |
+| `ssh-chess` | 5m | 5m / 1h / 6h | 5m | in-progress matches; bot-only and lightly played |
+| this repo (router) | 30m | 30m / 2h / 12h | 30m | accounts and alpha-warning acks |
+| `ssh-moonminer` | 30m | 30m / 2h / 12h | 30m | rarely played |
+| `ssh-bulletin` | 24h | 6h / 12h / 24h | 6h | board posts; daily by the operator's choice |
+
+Every repo snapshots every 24h and keeps 72h of history.
+
+**Where each number lives.** The upload interval is `LITESTREAM_SYNC_INTERVAL`,
+defaulted in each repo's `entrypoint.sh` and read by `etc/litestream.yml`; the
+restore drills set it to `1s` so they stay fast while running the shipped
+config. The level and L0-check intervals are literal in `etc/litestream.yml`.
+`deploy/monitoring/replication-check.sh` needs a grace window wider than each
+game's upload interval (`GRACE_<game>`). **Change all three together.**
+
+**The upload interval is not what costs money.** Uploads are one PUT per
+change, a few thousand a day fleet-wide — about $0.30/mo. What cost money were
+litestream 0.5's background timers: it LISTs the bucket on every L0-retention
+check (default 15s, two LISTs each) and every compaction pass (default 30s),
+whether or not anything changed. At the defaults that was ~15k LIST/day per
+database, ~77k/day for the fleet — about $11.50/mo and ~97% of the fleet's S3
+request spend in 2026-11, the same for an idle game as a busy one. The timers
+above cut that by roughly 90%. They never trade away durability, only how
+finely old history can be restored to a point in time.
+
+**Verify after changing any of this.** Cost Explorer grouped by `OPERATION`
+for `Requests-Tier1` shows ListBucket and PutObject separately; it lags a day.
 
 ## Bucket layout & AWS setup (one-time)
 
@@ -66,8 +103,11 @@ better: the separation is enforced by the containers having no S3 access rather
 than by the scope of a key they hold.
 
 - **Versioning ON**, SSE-S3 encryption, block public access.
-- Lifecycle: litestream manages generation retention (config `retention:
-  72h`); bucket lifecycle expires noncurrent versions after 30 d as
+- Lifecycle: litestream keeps 72h of point-in-time history
+  (`snapshot.retention: 72h`, top level of `etc/litestream.yml`). Until
+  2026-12 it was written as `retention: 72h` under the replica, where
+  litestream 0.5 ignores it, so the real window was the 24h default. Bucket
+  lifecycle expires noncurrent versions after 30 d as
   belt-and-braces. **Suspend that rule during any migration or rollout
   window** — noncurrent versions are the undo button precisely when a change
   is in flight.
@@ -100,7 +140,8 @@ than by the scope of a key they hold.
   `exec /app/<game>` with a loud log line — local dev and CI must never
   require AWS credentials. Local durability testing uses MinIO
   (`ssh-farm/docs/tests/02` owns the drill scripts).
-- Pin the litestream version in the Dockerfile; upgrade deliberately.
+- Pin the litestream version in `build/litestream/go.mod` (built from
+  source by the Dockerfile's litestream stage); upgrade deliberately.
 
 ## Rules
 
@@ -150,10 +191,11 @@ than by the scope of a key they hold.
 
 ## Cost
 
-S3 storage for WAL generations of small SQLite files + request pricing:
-realistically **under $1/mo for the whole fleet**. The entire durability
-layer costs less than a coffee per year until the games are very popular —
-at which point revisit RDS with joy.
+Storage is negligible: small SQLite files, a few GB with history. Requests
+are the bill, and almost all of it is LIST calls made by litestream's own
+timers, not uploads — see [Replication cadence](#replication-cadence). At
+litestream's defaults that was ~$11.50/mo in 2026-11; with the cadence above
+it should be ~$1–2/mo for the whole fleet.
 
 ## Acceptance criteria (fleet-level)
 

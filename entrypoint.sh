@@ -76,6 +76,16 @@ if [ -z "${LITESTREAM_REPLICA_URL:-}" ]; then
 	exec /app/ssh-arcadelobby
 fi
 
+# Upload cadence: the worst-case loss if the instance dies outright. A
+# graceful stop (deploy, restart) always flushes first, whatever this says.
+# The router's database holds accounts and alpha-warning acks. Losing
+# half an hour means someone is shown the alpha warning again.
+# Cost is driven by litestream's background timers, not by this; see
+# etc/litestream.yml. The restore drills override this to 1s.
+: "${LITESTREAM_SYNC_INTERVAL:=30m}"
+export LITESTREAM_SYNC_INTERVAL
+echo "entrypoint: litestream uploads every $LITESTREAM_SYNC_INTERVAL"
+
 echo "entrypoint: restoring $DB_PATH from $LITESTREAM_REPLICA_URL if needed"
 litestream restore -if-db-not-exists -if-replica-exists "$DB_PATH"
 

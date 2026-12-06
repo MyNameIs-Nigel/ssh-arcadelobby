@@ -76,7 +76,11 @@ services:
     secrets: [proxy_key]
     networks: [ssharcade]
     restart: unless-stopped
-    stop_grace_period: 15s # router holds no state; die fast
+    # Not "no state" any more: arcade.db replicates on a 30m cadence, and
+    # litestream's final sync on a graceful stop uploads whatever is pending.
+    # A flush cut short loses nothing (it resumes from the volume on the next
+    # start), but there is no reason to cut it short.
+    stop_grace_period: 45s
     read_only: true
     tmpfs:
       - /tmp

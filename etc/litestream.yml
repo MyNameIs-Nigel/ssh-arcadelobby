@@ -3,12 +3,54 @@
 # Values expand from the environment. Production only needs
 # LITESTREAM_REPLICA_URL and LITESTREAM_S3_REGION — leave endpoint and
 # access-key vars unset so litestream picks up the EC2 instance role.
+#
+# ---- Replication cadence -------------------------------------------------
+# Every interval below is chosen per repo from what this database holds and
+# what losing a slice of it costs; the fleet-wide reasoning is in
+# ssh-arcadelobby/docs/06-fleet-data-durability.md § "Replication cadence".
+#
+# Two separate things are being tuned, and they cost different things:
+#
+#   sync-interval   how often local changes are UPLOADED. This is the
+#                   worst-case loss (RPO) if the instance dies outright. It
+#                   is NOT the loss on a deploy or restart: litestream does a
+#                   final sync on every graceful stop. It costs almost
+#                   nothing either way — uploads are one PUT per change.
+#
+#   everything else the background timers. Litestream 0.5 LISTs the bucket
+#                   on every L0-retention check and every compaction pass,
+#                   whether or not anything changed. At the defaults (15 s
+#                   and 30 s) that was ~15k LIST/day per database — ~97% of
+#                   the fleet's S3 request bill, for idle games too. They
+#                   never trade away durability, only how finely old history
+#                   can be restored to a point in time.
+#
+# The sync interval is read from $LITESTREAM_SYNC_INTERVAL, which
+# entrypoint.sh defaults (see there for this repo's value), so the restore
+# drills can run this same file at 1s. Unset, litestream uses its own 1s
+# default — the safe direction for a manual `litestream restore`, which never
+# syncs anyway.
+#
+# snapshot.retention is the point-in-time window. It used to be written as
+# `retention: 72h` under the replica, which litestream 0.5 does not
+# recognise and silently ignored (0.5.19 now warns), so the real window was
+# the 24h default. It belongs here.
+
+l0-retention-check-interval: 30m
+levels:
+  - interval: 30m
+  - interval: 2h
+  - interval: 12h
+snapshot:
+  interval: 24h
+  retention: 72h
+
 dbs:
   - path: ${ARCADE_DB_PATH}
-    replicas:
-      - url: ${LITESTREAM_REPLICA_URL}
-        region: ${LITESTREAM_S3_REGION}
-        endpoint: ${LITESTREAM_S3_ENDPOINT}
-        access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
-        secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
-        retention: 72h
+    replica:
+      url: ${LITESTREAM_REPLICA_URL}
+      region: ${LITESTREAM_S3_REGION}
+      endpoint: ${LITESTREAM_S3_ENDPOINT}
+      access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
+      secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+      sync-interval: ${LITESTREAM_SYNC_INTERVAL}
