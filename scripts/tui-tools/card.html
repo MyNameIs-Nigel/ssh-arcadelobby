@@ -2,9 +2,10 @@
 <!-- Social preview card, 1280×640. tui.mjs fills it from a card object:
      title, tagline, screen (PNG), and optionally points[], accent,
      command (default "ssh ssharcade.dev") and window (title bar text). -->
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
+<title>ssharcade social preview</title>
 <style>
 /* fonts */
 :root {
@@ -71,7 +72,7 @@ li::before { content: "› "; color: var(--accent); }
 <body>
   <div class="copy">
     <div class="brand"><b>◇</b> SSHARCADE</div>
-    <h1 id="title"></h1>
+    <h1 id="title">ssharcade</h1>
     <p class="tagline" id="tagline"></p>
     <ul id="points"></ul>
     <div class="command"><b>$</b><span id="command"></span></div>
@@ -85,6 +86,7 @@ function fill(card) {
   if (card.accent) document.documentElement.style.setProperty('--accent', card.accent);
   const command = card.command || 'ssh ssharcade.dev';
   document.getElementById('title').textContent = card.title;
+  document.title = `${card.title} · ssharcade`;
   document.getElementById('tagline').textContent = card.tagline;
   document.getElementById('command').textContent = command;
   document.getElementById('window').textContent = card.window || command;
