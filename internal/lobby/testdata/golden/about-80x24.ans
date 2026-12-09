@@ -1,0 +1,24 @@
+[48;5;234m[38;5;24m┌◇ [m[1;38;5;45mSSHARCADE[m[38;5;24m ─────────────────────────────────────────────────── [m[38;5;31mssharcade.dev[m[38;5;24m ┐[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250m[m                                                                           [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [1;38;5;45mABOUT SSHARCADE[m                                                            [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mrouter vdev[m                                                                [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250m[m                                                                           [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mOne address, every game:  ssh ssharcade.dev[m                                [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250m[m                                                                           [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mYour SSH key is your account. When you enter a game, the arcade[m            [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mforwards a fingerprint of your public key over a trusted private[m           [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mnetwork — so the same key opens the same saves in every game,[m              [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mwhether you connect through the arcade or straight to a game.[m              [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250m[m                                                                           [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mYour private key never leaves your machine; SSH proves who you[m             [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mare without sending it anywhere.[m                                           [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250m[m                                                                           [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mPick a save: the SSH username selects a save slot, e.g.[m                    [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250m  ssh scout@ssharcade.dev[m                                                  [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250m[m                                                                           [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [38;5;250mTerminal RTT: measuring…[m                                                   [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m   [1;38;5;45mPRESS ANY KEY TO RETURN[m                                                    [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m                                                                              [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m                                                                              [38;5;24m│[m[m
+[48;5;234m[38;5;24m│[m                                                                              [38;5;24m│[m[m
+[48;5;234m[38;5;24m└ [m[38;5;31m↑↓ SELECT · ENTER/NUMBER PLAY · R REFRESH · ? ABOUT · Q QUIT[m[38;5;24m ───────────── [m[38;5;45m [m[38;5;24m ┘[m[m

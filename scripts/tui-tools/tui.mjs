@@ -1,7 +1,9 @@
-// Record a development SSH PTY, or render its asciicast v2 output in xterm.js.
-import {readFile, writeFile, mkdtemp, rm} from 'node:fs/promises';
+// Record a development SSH PTY, render asciicast v2 recordings and ANSI goldens
+// in xterm.js, and compose social-preview cards from those renders.
+import {readFile, writeFile, mkdtemp, mkdir, rm, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join, extname} from 'node:path';
+import {join, extname, dirname, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -10,24 +12,52 @@ import {chromium} from 'playwright-core';
 import ssh2 from 'ssh2';
 
 const require = createRequire(import.meta.url);
+const here = dirname(fileURLToPath(import.meta.url));
 const [mode, ...args] = process.argv.slice(2);
 const help = `node tui.mjs record PORT DEV_KEY SCENE.json OUTPUT.cast
-node tui.mjs render INPUT.cast OUTPUT.png|OUTPUT.gif [FPS]`;
+node tui.mjs render INPUT.cast OUTPUT.png|OUTPUT.gif [FPS] [FROM] [TO]
+node tui.mjs golden INPUT.ans COLSxROWS OUTPUT.png
+node tui.mjs card CARD.json OUTPUT.png
+node tui.mjs media MEDIA.json`;
 
-async function terminal(cols, rows, onInput = () => {}) {
+// The terminal font ships with the tools, so every machine renders the same
+// glyphs. Emoji still come from the system's colour emoji font.
+let fontCSS;
+async function fonts() {
+  if (fontCSS) return fontCSS;
+  const dir = join(dirname(require.resolve('dejavu-fonts-ttf/package.json')), 'ttf');
+  const faces = [['', 'normal', 'normal'], ['-Bold', 'bold', 'normal'],
+    ['-Oblique', 'normal', 'italic'], ['-BoldOblique', 'bold', 'italic']];
+  fontCSS = (await Promise.all(faces.map(async ([suffix, weight, style]) => {
+    const data = (await readFile(join(dir, `DejaVuSansMono${suffix}.ttf`))).toString('base64');
+    return `@font-face{font-family:"DejaVu Sans Mono";font-weight:${weight};font-style:${style};` +
+      `src:url(data:font/ttf;base64,${data}) format("truetype")}`;
+  }))).join('\n');
+  return fontCSS;
+}
+
+async function terminal(cols, rows, {onInput = () => {}, scale = 1, background} = {}) {
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
   try {
-    const page = await browser.newPage({viewport: {width: 3200, height: 1800}});
-    await page.setContent('<style>body{margin:0;background:#000}#term{display:inline-block}</style><div id="term"></div>');
+    const page = await browser.newPage({viewport: {width: 3200, height: 1800}, deviceScaleFactor: scale});
+    await page.setContent(`<style>${await fonts()}
+      body{margin:0;background:#000}#term{display:inline-block}</style><div id="term"></div>`);
     await page.addScriptTag({path: require.resolve('@xterm/xterm')});
+    await page.addScriptTag({path: require.resolve('@xterm/addon-unicode11')});
     await page.addStyleTag({path: require.resolve('@xterm/xterm/css/xterm.css')});
     await page.exposeFunction('sendInput', onInput);
-    await page.evaluate(([cols, rows]) => {
-      window.term = new Terminal({cols, rows, fontFamily: 'DejaVu Sans Mono, monospace',
-        fontSize: 14, cursorBlink: false, scrollback: 0, allowProposedApi: true});
+    await page.evaluate(async ([cols, rows, background]) => {
+      await Promise.all(['', 'bold ', 'italic ', 'italic bold '].map(s =>
+        document.fonts.load(`${s}14px "DejaVu Sans Mono"`)));
+      window.term = new Terminal({cols, rows, fontFamily: '"DejaVu Sans Mono", monospace',
+        fontSize: 14, cursorBlink: false, scrollback: 0, allowProposedApi: true,
+        theme: background ? {background} : {}});
+      // Match the modern character widths Go's renderers use (emoji are two cells).
+      term.loadAddon(new Unicode11Addon.Unicode11Addon());
+      term.unicode.activeVersion = '11';
       term.open(document.querySelector('#term'));
       term.onData(data => window.sendInput(data));
-    }, [cols, rows]);
+    }, [cols, rows, background]);
     return {
       write: text => page.evaluate(text => new Promise(done => term.write(text, done)), text),
       text: () => page.evaluate(() => Array.from({length: term.rows}, (_, i) =>
@@ -46,7 +76,7 @@ async function record(port, key, scenePath, path) {
   const ssh = new ssh2.Client();
   const privateKey = await readFile(key);
   let channel;
-  const screen = await terminal(scene.cols, scene.rows, data => channel?.write(data));
+  const screen = await terminal(scene.cols, scene.rows, {onInput: data => channel?.write(data)});
   const events = [];
   let writes = Promise.resolve();
   let pending = '';
@@ -129,12 +159,17 @@ async function record(port, key, scenePath, path) {
   }
 }
 
-async function render(cast, path, fps = 8) {
+// A PNG is the screen at TO (default: the end of the recording). A GIF samples
+// FROM..TO at FPS frames per second and loops forever.
+async function render(cast, path, fps = 8, from = 0, to = Infinity, {scale = 1, background} = {}) {
+  [fps, from, to] = [Number(fps), Number(from), Number(to)];
   const [header, ...events] = (await readFile(cast, 'utf8')).trimEnd().split('\n').map(JSON.parse);
   const gif = extname(path).toLowerCase() === '.gif';
   if (!gif && extname(path).toLowerCase() !== '.png') throw new Error(help);
   if (header.version !== 2 || !(fps >= 1 && fps <= 30)) throw new Error('Expected asciicast v2 and 1–30 fps');
-  const screen = await terminal(header.width, header.height);
+  const end = Math.min(to, Math.max(header.duration || 0, events.at(-1)?.[0] || 0));
+  if (!(from >= 0 && from <= end)) throw new Error(`FROM must be between 0 and ${end.toFixed(2)} seconds`);
+  const screen = await terminal(header.width, header.height, {scale, background});
   const dir = await mkdtemp(join(tmpdir(), 'arcade-frames-'));
   try {
     let cursor = 0;
@@ -147,23 +182,102 @@ async function render(cast, path, fps = 8) {
       await screen.write(text);
       await screen.screenshot(image);
     }
-    if (!gif) return await draw(Infinity, path);
-    const duration = Math.max(header.duration || 0, events.at(-1)?.[0] || 0);
-    for (let i = 0; i <= Math.ceil(duration * fps); i++) {
-      await draw(i / fps, join(dir, String(i).padStart(6, '0') + '.png'));
+    if (!gif) return await draw(end, path);
+    for (let i = 0; i <= Math.ceil((end - from) * fps); i++) {
+      await draw(from + i / fps, join(dir, String(i).padStart(6, '0') + '.png'));
     }
+    // Terminal frames change in patches: re-encode only the changed rectangle.
     execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(fps),
       '-i', join(dir, '%06d.png'), '-filter_complex_threads', '1', '-filter_complex',
-      'split[a][b];[a]palettegen[p];[b][p]paletteuse', '-loop', '0', path]);
+      'split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=diff_mode=rectangle',
+      '-loop', '0', path]);
   } finally {
     await screen.close();
     await rm(dir, {recursive: true, force: true});
   }
 }
 
+function parseSize(size) {
+  const match = /^(\d+)x(\d+)$/.exec(size || '');
+  if (!match) throw new Error(`Expected a size like 100x38, got ${JSON.stringify(size)}`);
+  return [Number(match[1]), Number(match[2])];
+}
+
+// A golden is one rendered frame: View() output with LF line endings. The
+// terminal must be exactly the size the frame was rendered for.
+async function golden(ansi, size, path, {scale = 1, background} = {}) {
+  const [cols, rows] = parseSize(size);
+  if (extname(path).toLowerCase() !== '.png') throw new Error(help);
+  const screen = await terminal(cols, rows, {scale, background});
+  try {
+    // Place each line on its own row, so a width disagreement stays on that row.
+    const lines = ansi.replace(/\r?\n$/, '').split(/\r?\n/);
+    await screen.write('\x1b[?25l' + lines.map((line, i) => `\x1b[${i + 1};1H\x1b[m${line}`).join(''));
+    await screen.screenshot(path);
+  } finally {
+    await screen.close();
+  }
+}
+
+// A card is card.html filled from a JSON object, captured at GitHub's social
+// preview size. Image paths are relative to base.
+async function card(spec, base, path) {
+  if (extname(path).toLowerCase() !== '.png') throw new Error(help);
+  const image = await readFile(resolve(base, spec.screen));
+  const data = {...spec, screen: `data:image/png;base64,${image.toString('base64')}`};
+  const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
+  try {
+    const page = await browser.newPage({viewport: {width: 1280, height: 640}});
+    const html = await readFile(join(here, 'card.html'), 'utf8');
+    await page.setContent(html.replace('/* fonts */', await fonts()));
+    await page.evaluate(async data => {
+      fill(data);
+      await document.fonts.ready;
+      await Promise.all([...document.images].map(img => img.decode()));
+    }, data);
+    await page.screenshot({path});
+  } finally {
+    await browser.close();
+  }
+}
+
+// media.json lists every still, GIF and card for one repository. Paths in it
+// are relative to the repository root, two directories above the file.
+async function media(manifestPath) {
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const root = resolve(dirname(manifestPath), '..', '..');
+  const at = p => resolve(root, p);
+  async function done(out) {
+    const {size} = await stat(at(out));
+    console.log(`${out}  ${(size / 1024).toFixed(0)} KiB`);
+  }
+  for (const still of manifest.stills || []) {
+    await mkdir(dirname(at(still.out)), {recursive: true});
+    const ansi = still.ansi
+      ? await readFile(at(still.ansi), 'utf8')
+      : execFileSync(still.run[0], still.run.slice(1), {cwd: root, encoding: 'utf8', maxBuffer: 1 << 26});
+    await golden(ansi, still.size, at(still.out), still);
+    await done(still.out);
+  }
+  for (const clip of manifest.casts || []) {
+    await mkdir(dirname(at(clip.out)), {recursive: true});
+    await render(at(clip.cast), at(clip.out), clip.fps ?? 8, clip.from ?? 0, clip.to ?? Infinity, clip);
+    await done(clip.out);
+  }
+  for (const spec of manifest.cards || []) {
+    await mkdir(dirname(at(spec.out)), {recursive: true});
+    await card(spec, root, at(spec.out));
+    await done(spec.out);
+  }
+}
+
 try {
   if (mode === 'record' && args.length === 4) await record(...args);
-  else if (mode === 'render' && [2, 3].includes(args.length)) await render(...args);
+  else if (mode === 'render' && args.length >= 2 && args.length <= 5) await render(...args);
+  else if (mode === 'golden' && args.length === 3) await golden(await readFile(args[0], 'utf8'), args[1], args[2]);
+  else if (mode === 'card' && args.length === 2)
+    await card(JSON.parse(await readFile(args[0], 'utf8')), dirname(resolve(args[0])), args[1]);
+  else if (mode === 'media' && args.length === 1) await media(args[0]);
   else throw new Error(help);
 } catch (error) {
   console.error(error.message);

@@ -1,0 +1,21 @@
+{
+  "stills": [
+    {
+      "out": "docs/media/lobby.png",
+      "ansi": "internal/lobby/testdata/golden/menu-80x24.ans",
+      "size": "80x24",
+      "background": "#1c1c1c",
+      "scale": 2
+    }
+  ],
+  "cards": [
+    {
+      "out": "docs/media/social-preview.png",
+      "screen": "docs/media/lobby.png",
+      "title": "SSH Arcade",
+      "tagline": "A terminal game arcade behind one SSH address. Nothing to install: your key is your account.",
+      "points": ["Four games, one address", "Same key, same saves, any game", "Go + Bubble Tea, shipped to AWS"],
+      "accent": "#00d7ff"
+    }
+  ]
+}
