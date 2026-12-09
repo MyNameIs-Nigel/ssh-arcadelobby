@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!-- Social preview card, 1280×640. tui.mjs fills it from a card object:
+     title, tagline, screen (PNG), and optionally points[], accent,
+     command (default "ssh ssharcade.dev") and window (title bar text). -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+/* fonts */
+:root {
+  --accent: #7dcfff;
+  --ground: #0b0e14;
+  --ink: #e6e9ef;
+  --muted: #8b93a7;
+  --faint: #2a3040;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1280px; height: 640px; overflow: hidden; }
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "DejaVu Sans Mono", monospace;
+  display: grid;
+  grid-template-columns: 448px 1fr;
+  align-items: center;
+  gap: 48px;
+  padding: 56px 56px 56px 72px;
+}
+.copy { display: flex; flex-direction: column; height: 100%; justify-content: center; gap: 28px; }
+.brand { color: var(--muted); font-size: 18px; display: flex; align-items: center; gap: 10px; }
+.brand b { color: var(--accent); font-weight: normal; }
+h1 { font-size: 60px; line-height: 1.02; font-weight: bold; letter-spacing: -0.02em; }
+.tagline { font-size: 22px; line-height: 1.45; color: #c3c9d6; }
+ul { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 18px; color: var(--muted); }
+li { padding-left: 2ch; text-indent: -2ch; }
+li::before { content: "› "; color: var(--accent); }
+.command {
+  align-self: flex-start;
+  font-size: 24px;
+  padding: 14px 20px;
+  border: 1px solid var(--faint);
+  border-radius: 8px;
+  background: #11151d;
+}
+.command b { color: var(--accent); font-weight: normal; margin-right: 12px; }
+.window {
+  justify-self: center;
+  max-width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--faint);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  background: #000;
+}
+.bar {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  background: #151a24;
+  border-bottom: 1px solid var(--faint);
+  font-size: 13px;
+  color: var(--muted);
+}
+.bar i { width: 11px; height: 11px; border-radius: 50%; background: #3a4255; }
+.bar span { flex: 1; text-align: center; margin-right: 52px; }
+.window img { display: block; max-width: 100%; max-height: 488px; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="brand"><b>◇</b> SSHARCADE</div>
+    <h1 id="title"></h1>
+    <p class="tagline" id="tagline"></p>
+    <ul id="points"></ul>
+    <div class="command"><b>$</b><span id="command"></span></div>
+  </div>
+  <div class="window">
+    <div class="bar"><i></i><i></i><i></i><span id="window"></span></div>
+    <img id="screen" alt="">
+  </div>
+<script>
+function fill(card) {
+  if (card.accent) document.documentElement.style.setProperty('--accent', card.accent);
+  const command = card.command || 'ssh ssharcade.dev';
+  document.getElementById('title').textContent = card.title;
+  document.getElementById('tagline').textContent = card.tagline;
+  document.getElementById('command').textContent = command;
+  document.getElementById('window').textContent = card.window || command;
+  document.getElementById('screen').src = card.screen;
+  const points = document.getElementById('points');
+  for (const point of card.points || []) {
+    const li = document.createElement('li');
+    li.textContent = point;
+    points.append(li);
+  }
+  if (!points.children.length) points.remove();
+}
+</script>
+</body>
+</html>
