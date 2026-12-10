@@ -1,0 +1,45 @@
+name: ssharcade-capacity
+
+services:
+  recorder:
+    image: python:3.13-alpine
+    command: ["python", "-B", "-u", "/recorder.py"]
+    environment:
+      CAPACITY_RUN: ${CAPACITY_RUN:-week}
+      CAPACITY_INTERVAL_SECONDS: ${CAPACITY_INTERVAL_SECONDS:-30}
+      CAPACITY_DURATION_SECONDS: ${CAPACITY_DURATION_SECONDS:-604800}
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 48m
+    cpus: 0.1
+    restart: "on-failure:3"
+    volumes:
+      - type: bind
+        source: ./recorder.py
+        target: /recorder.py
+        read_only: true
+        bind:
+          create_host_path: false
+      # The bind is read-only, but the socket still grants Docker API access.
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /proc/meminfo
+        target: /host-meminfo
+        read_only: true
+        bind:
+          create_host_path: false
+      - samples:/metrics
+      - arcade-stats:/arcade-stats:ro
+
+volumes:
+  samples:
+  arcade-stats:
+    external: true
+    name: ${CAPACITY_PLAYER_VOLUME:-ssharcade_arcade-stats}
