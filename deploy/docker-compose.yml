@@ -9,7 +9,6 @@
 #                     polished, but stable enough to go live) with its own
 #                     ci.yml/release.yml + Dockerfile on the same
 #                     Litestream/S3 durability pattern as farm's.
-#   chess is paused at zero replicas. Its registry entry stays visible.
 #
 # Idle Farmer v1 (`idlefarmer`) was removed at the v2 cutover: its repo is
 # retired and its registry entry went with commit d72d578. ssh-farm is v2 and
@@ -197,7 +196,6 @@ services:
     cpus: 1.0
 
   chess:
-    scale: 0
     image: ${CHESS_IMAGE:-ghcr.io/mynameis-nigel/ssh-chess:latest}
     # NO ports: — private network only; the router is the only way in.
     environment:

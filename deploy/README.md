@@ -91,6 +91,16 @@ story this stack wires into.
    alpha-warning overlay before bridging. That is expected until the Phase 3
    beta cutover.
 
+## Capacity monitoring
+
+See [fleet capacity recording](capacity/README.md) for the optional seven-day
+capture of container CPU, memory, network throughput, and connected players.
+
+After installing a Compose file that enables Chess on an existing host, start
+the service with `docker compose up -d --no-deps chess` from `/srv/ssharcade`.
+The Lobby release workflow updates the Compose file but recreates only the
+router and web services.
+
 ## DNS, the apex, and the web redirector
 
 The `web` service (Caddy) exists for one reason: so `ssh ssharcade.dev`
