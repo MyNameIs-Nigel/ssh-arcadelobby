@@ -42,7 +42,19 @@ class DockerConnection(HTTPConnection):
         self.sock = sock
 
 
-def docker_get(path):
+def docker_get(operation, container_id=None):
+    if operation == "list" and container_id is None:
+        path = "/containers/json"
+    else:
+        if not isinstance(container_id, str) or not re.fullmatch(r"[0-9a-f]{64}", container_id):
+            raise ValueError("Expected a full Docker container ID")
+        if operation == "stats":
+            path = f"/containers/{container_id}/stats?stream=false&one-shot=true"
+        elif operation == "inspect":
+            path = f"/containers/{container_id}/json"
+        else:
+            raise ValueError("Unsupported Docker API operation")
+
     connection = DockerConnection("localhost", timeout=3)
     try:
         connection.request("GET", path)
@@ -86,9 +98,9 @@ class Counters:
 
 def container_sample(container, previous):
     container_id = container["Id"]
-    stats = docker_get(f"/containers/{container_id}/stats?stream=false&one-shot=true")
+    stats = docker_get("stats", container_id)
     observed = time.monotonic()
-    state = docker_get(f"/containers/{container_id}/json")["State"]
+    state = docker_get("inspect", container_id)["State"]
     timestamp = stats.get("read", "")
     started_at = state["StartedAt"]
     if not state["Running"] or not timestamp:
@@ -183,7 +195,7 @@ def capture(directory, interval, deadline, stop):
             players_csv.writerows(player_samples(datetime.now(timezone.utc)))
             players_file.flush()
             try:
-                containers = docker_get("/containers/json")
+                containers = docker_get("list")
             except (OSError, HTTPException, ValueError) as error:
                 print(f"Container list unavailable: {error}", file=sys.stderr)
                 containers = None
