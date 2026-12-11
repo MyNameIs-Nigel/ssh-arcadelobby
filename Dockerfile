@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build stage: compile a static binary ----------------------------------
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine3.23 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine3.25 AS build
 
 WORKDIR /src
 
@@ -35,7 +35,7 @@ RUN mkdir -p /out/data-dir && chown 65532:65532 /out/data-dir
 # The version and every transitive checksum live in build/litestream/go.mod
 # and go.sum — a build-only module that nothing imports. Nothing is vendored
 # and no source is patched; only dependency versions differ from upstream's.
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine3.23 AS litestream
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine3.25 AS litestream
 
 WORKDIR /litestream
 

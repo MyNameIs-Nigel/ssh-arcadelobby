@@ -12,7 +12,7 @@
 // tidiness check covers the root only.
 module github.com/mynameis-nigel/ssh-arcadelobby/build/litestream
 
-go 1.26.11
+go 1.26.12
 
 tool github.com/benbjohnson/litestream/cmd/litestream
 
@@ -85,7 +85,7 @@ require (
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/lmittmann/tint v1.1.3 // indirect
 	github.com/magefile/mage v1.14.0 // indirect
-	github.com/mark3labs/mcp-go v0.32.0 // indirect
+	github.com/mark3labs/mcp-go v1.8.0 // indirect
 	github.com/markusmobius/go-dateparser v1.2.4 // indirect
 	github.com/mattn/go-colorable v0.1.13 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
@@ -97,7 +97,7 @@ require (
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.35 // indirect; litestream v0.5.19 (via superfly/ltx) pins v4.1.23, which upstream RETRACTED: Reader.WriteTo drops data after a partial Read (pierrec/lz4#251). ltx reads only via io.ReadFull/io.ReadAll, so restores were not affected, but a backup tool should not ship a retracted compressor
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
-	github.com/pkg/sftp v1.13.6 // indirect
+	github.com/pkg/sftp v1.13.13 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/prometheus/client_golang v1.17.0 // indirect
 	github.com/prometheus/client_model v0.6.2 // indirect
@@ -122,13 +122,13 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect; security floor: >= v1.47.0 for GO-2026-6974
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect; security floor: >= v1.47.0 for GO-2026-6974
-	golang.org/x/crypto v0.58.0 // indirect; security floor: >= v0.56.0 for GO-2026-6354 and GO-2026-6355, reachable via litestream's sftp replica client (ssh.Dial), and >= v0.55.0 for CVE-2026-56854; litestream v0.5.19 pins v0.58.0 itself
+	golang.org/x/crypto v0.60.0 // indirect; security floor: >= v0.56.0 for GO-2026-6354 and GO-2026-6355, reachable via litestream's sftp replica client (ssh.Dial), and >= v0.55.0 for CVE-2026-56854; litestream v0.5.19 pins v0.58.0 itself
 	golang.org/x/crypto/x509roots/fallback v0.0.0-20260209214922-2f26647a795e // indirect
-	golang.org/x/net v0.62.0 // indirect; security floor: >= v0.62.0 for CVE-2026-78661 (x/net/html DoS), >= v0.60.0 for October 2026 HTTP/2 advisories, and >= v0.56.0 for CVE-2026-46600 (dnsmessage DoS); litestream v0.5.19 pins v0.62.0 itself
+	golang.org/x/net v0.64.0 // indirect; security floor: >= v0.64.0 for GO-2026-7051 and GO-2026-7052, >= v0.62.0 for CVE-2026-78661 (x/net/html DoS), >= v0.60.0 for October 2026 HTTP/2 advisories, and >= v0.56.0 for CVE-2026-46600 (dnsmessage DoS); litestream v0.5.19 pins v0.62.0 itself
 	golang.org/x/oauth2 v0.36.0 // indirect
-	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.14.0 // indirect
 	google.golang.org/api v0.264.0 // indirect
 	google.golang.org/genproto v0.0.0-20260128011058-8636f8732409 // indirect
@@ -141,4 +141,9 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 	modernc.org/sqlite v1.49.1 // indirect
+)
+
+require (
+	github.com/google/jsonschema-go v0.4.2 // indirect
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 )
