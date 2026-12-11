@@ -23,13 +23,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # Keep race-instrumented packages out of the cache key shared by lint and build.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/verify.yml
       - name: Install actionlint
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - run: bash scripts/ci/verify.sh "$VERIFY_MODE"
-        env:
-          VERIFY_MODE: ${{ inputs.release && 'release' || '' }}
+      - run: bash scripts/ci/verify.sh release # image job handles Docker separately
 
   windows:
     name: Windows SSH and PTY
@@ -44,3 +46,35 @@ jobs:
           go-version-file: go.mod
       - run: bash scripts/ci/verify.sh windows
         shell: bash
+
+  image:
+    name: container smoke test
+    if: ${{ !inputs.release }}
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    env:
+      IMAGE_PLATFORM: linux/${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        if: matrix.arch == 'arm64'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ env.IMAGE_PLATFORM }}
+          load: true
+          provenance: false
+          tags: ssh-arcadelobby:ci
+          build-args: |
+            VERSION=0.0.0-ci
+          cache-from: type=gha,scope=image-${{ matrix.arch }}
+          cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max,ignore-error=true
+      - run: scripts/ci/smoke-image.sh ssh-arcadelobby:ci 0.0.0-ci

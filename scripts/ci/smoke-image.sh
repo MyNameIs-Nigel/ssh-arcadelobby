@@ -29,11 +29,11 @@ TOML
 chmod 644 "$scratch/games.toml"
 
 # The registry only needs an SSH identification line to probe a backend.
-fixture=$(docker run -d --platform linux/amd64 --network "$network" \
+fixture=$(docker run -d --platform "${IMAGE_PLATFORM:-linux/amd64}" --network "$network" \
   --network-alias fixture --read-only --entrypoint sh "$image" -c \
   'while true; do printf "SSH-2.0-9.8.7\r\n" | nc -l -p 2222; done')
 
-router=$(docker run -d --platform linux/amd64 --network "$network" \
+router=$(docker run -d --platform "${IMAGE_PLATFORM:-linux/amd64}" --network "$network" \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --tmpfs /tmp --tmpfs /var/lib/arcade:uid=65532,gid=65532,mode=0700 \
   --mount "type=bind,src=$scratch/games.toml,dst=/etc/arcade/games.toml,readonly" \

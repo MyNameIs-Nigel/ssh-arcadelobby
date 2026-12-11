@@ -29,7 +29,7 @@ fi
 # downloads its vulnerability database at scan time, so findings stay current.
 if ! docker run --rm "${cache[@]}" \
   ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb \
-  image --image-src remote --platform linux/amd64 --scanners vuln --no-progress \
+  image --image-src remote --platform "${IMAGE_PLATFORM:-linux/amd64}" --scanners vuln --no-progress \
   --severity HIGH,CRITICAL --format json "$image" > "$partial"; then
   echo "Trivy failed to scan $image." >&2
   exit 1
