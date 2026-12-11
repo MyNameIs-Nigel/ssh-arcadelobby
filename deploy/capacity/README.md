@@ -60,3 +60,22 @@ until export. Removing the project's volumes deletes the recorded files.
 All timestamps are UTC. Use the player and host sample timestamps to line up
 resource usage with demand. The player snapshot timestamp shows how recently
 the Lobby published its counts.
+
+## Report on an export
+
+Run with Python 3.9 or newer. The report reads the three CSVs in the
+export directory and writes Markdown to standard output.
+
+```sh
+python3 deploy/capacity/report.py ~/ssharcade/stats/week > /tmp/ssharcade-week.md
+```
+
+Pass `--interval` with the recorder's sampling interval if you changed it
+from 30 seconds. The report shows the actual observed window, so you can
+run it on an in-progress or shortened capture. It flags host sample gaps
+longer than 1.5 times the expected interval and reports host memory,
+concurrent demand, snapshot age, and utilization by container name.
+Container p95 uses the nearest rank among recorded values. Metric sample
+counts show how many rows contributed, including when rate counters are
+missing. Player averages use online samples with counts, and each scope's
+status counts show how many observations it had.

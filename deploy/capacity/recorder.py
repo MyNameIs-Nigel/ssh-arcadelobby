@@ -1,5 +1,7 @@
 """Record Docker utilization and host memory to local CSV files."""
 
+from __future__ import annotations
+
 import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
