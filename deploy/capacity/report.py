@@ -1,4 +1,4 @@
-"""Summarize a recorder export as Markdown (Python 3.11+, no dependencies)."""
+"""Summarize a recorder export as Markdown (Python 3.9+, no dependencies)."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -6,6 +6,7 @@ import csv
 from datetime import datetime, timedelta
 import math
 from pathlib import Path
+import re
 from statistics import mean, median
 
 from recorder import CONTAINER_COLUMNS, HOST_COLUMNS, PLAYER_COLUMNS
@@ -24,6 +25,10 @@ def parse_value(field, value):
     if not value and field not in {"timestamp_utc", "started_at"}:
         return None
     if field in TIME_FIELDS:
+        if value.endswith("Z"):
+            value = value[:-1] + "+00:00"
+        # Docker emits up to nine fractional digits. Python 3.9 accepts six.
+        value = re.sub(r"\.(\d+)(?=[+-])", lambda match: "." + match[1][:6].ljust(6, "0"), value)
         timestamp = datetime.fromisoformat(value)
         if timestamp.utcoffset() != timedelta(0):
             raise ValueError(f"{field} must be a UTC timestamp")

@@ -63,7 +63,7 @@ the Lobby published its counts.
 
 ## Report on an export
 
-Run with Python 3.11 or newer. The report reads the three CSVs in the
+Run with Python 3.9 or newer. The report reads the three CSVs in the
 export directory and writes Markdown to standard output.
 
 ```sh
