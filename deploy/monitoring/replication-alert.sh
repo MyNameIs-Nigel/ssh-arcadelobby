@@ -9,7 +9,7 @@
 set -uo pipefail
 
 # shellcheck source=/dev/null
-[ -r /etc/default/replication-check ] && . /etc/default/replication-check
+[[ -r /etc/default/replication-check ]] && . /etc/default/replication-check
 
 REGION="${AWS_REGION:-us-east-1}"
 HOST="$(hostname -s 2>/dev/null || echo ssharcade)"
@@ -18,14 +18,14 @@ WHEN="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # The check writes its verdict to stderr, which systemd captures. Pull the last
 # run's output so the alert says WHICH game is stale, not merely that something is.
 DETAIL="$(journalctl -u replication-check.service --since '-10 min' --no-pager -o cat 2>/dev/null | tail -20)"
-[ -z "$DETAIL" ] && DETAIL="(no journal output captured — check 'journalctl -u replication-check.service')"
+[[ -z "$DETAIL" ]] && DETAIL="(no journal output captured — check 'journalctl -u replication-check.service')"
 
 logger -t replication-check -p daemon.err "REPLICATION CHECK FAILED on ${HOST} at ${WHEN}"
 while IFS= read -r line; do
-	[ -n "$line" ] && logger -t replication-check -p daemon.err "  ${line}"
+	[[ -n "$line" ]] && logger -t replication-check -p daemon.err "  ${line}"
 done <<<"$DETAIL"
 
-if [ -z "${REPLICATION_ALERT_TOPIC_ARN:-}" ]; then
+if [[ -z "${REPLICATION_ALERT_TOPIC_ARN:-}" ]]; then
 	logger -t replication-check -p daemon.err \
 		"no REPLICATION_ALERT_TOPIC_ARN set — this alert is LOG-ONLY and will page nobody"
 	exit 0

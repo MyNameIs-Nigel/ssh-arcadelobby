@@ -61,7 +61,7 @@ jobs:
             build/litestream/go.sum
       - name: govulncheck
         run: |
-          GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@e672cbe8fbc8c76e28fcb6db0efd9ce354e0dac5 # v1.9.0
           "$RUNNER_TEMP/bin/govulncheck" ./...
       - name: govulncheck (litestream build module)
         # litestream ships in the image but is its own module, which `./...`

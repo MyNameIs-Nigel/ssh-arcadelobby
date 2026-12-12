@@ -29,7 +29,7 @@ jobs:
             .github/workflows/verify.yml
       - name: Install actionlint
         run: |
-          GOBIN="$RUNNER_TEMP/bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/rhysd/actionlint/cmd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: bash scripts/ci/verify.sh release # image job handles Docker separately
 
