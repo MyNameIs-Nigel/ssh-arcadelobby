@@ -63,7 +63,7 @@ for g in $GAMES; do
 		--query 'sort_by(Contents,&LastModified)[-1].LastModified' \
 		--output text 2>/dev/null || echo "None")
 
-	if [ "$wal_ts" = "None" ] || [ -z "$wal_ts" ]; then
+	if [[ "$wal_ts" = "None" ]] || [[ -z "$wal_ts" ]]; then
 		wal_age=999999
 	else
 		wal_age=$(( now - $(date -u -d "${wal_ts%%+*}" +%s 2>/dev/null \
@@ -84,24 +84,24 @@ for g in $GAMES; do
 	# so without this the check pages falsely for every quiet game for GRACE
 	# seconds after any restart — which now means after every deploy.
 	started=$(docker inspect "ssharcade-${g}-1" --format '{{.State.StartedAt}}' 2>/dev/null || echo "")
-	if [ -n "$started" ]; then
+	if [[ -n "$started" ]]; then
 		up_age=$(( now - $(date -u -d "$started" +%s 2>/dev/null \
 			|| date -u -j -f "%Y-%m-%dT%H:%M:%S" "${started%%.*}" +%s 2>/dev/null || echo 0) ))
 	else
 		up_age=999999
 	fi
 
-	if [ "$up_age" -lt "$grace" ] && [ "$wal_age" -gt "$grace" ]; then
+	if [[ "$up_age" -lt "$grace" ]] && [[ "$wal_age" -gt "$grace" ]]; then
 		# Recently restarted with no WAL since. Explainable, not evidence of a
 		# fault — but say so rather than printing a bare "ok", because this is
 		# also the window in which a genuine failure would be invisible.
 		printf 'ok:     %-10s restarted %ss ago, no writes since (wal %ss) — recheck after %ss\n' \
 			"$g" "$up_age" "$wal_age" "$grace"
-	elif [ "$db_age" -gt "$grace" ]; then
+	elif [[ "$db_age" -gt "$grace" ]]; then
 		# Nothing written recently. Replication having nothing to do is correct,
 		# not a fault. This is the quiet-game case that must never page.
 		printf 'ok:     %-10s idle (db untouched %ss, wal %ss)\n' "$g" "$db_age" "$wal_age"
-	elif [ "$wal_age" -le "$grace" ]; then
+	elif [[ "$wal_age" -le "$grace" ]]; then
 		printf 'ok:     %-10s replicating (db %ss, wal %ss)\n' "$g" "$db_age" "$wal_age"
 	else
 		# The database changed but no WAL object followed it. This is failure mode 1.

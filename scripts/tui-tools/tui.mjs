@@ -1,8 +1,9 @@
 // Record a development SSH PTY, render asciicast v2 recordings and ANSI goldens
 // in xterm.js, and compose social-preview cards from those renders.
-import {readFile, writeFile, mkdtemp, mkdir, rm, stat} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {access, readFile, writeFile, mkdtemp, mkdir, rm, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join, extname, dirname, resolve} from 'node:path';
+import {join, extname, dirname, isAbsolute, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
@@ -159,6 +160,24 @@ async function record(port, key, scenePath, path) {
   }
 }
 
+// Only search known installation directories, or use an explicit path.
+async function findFFmpeg() {
+  const configured = process.env.FFMPEG;
+  if (configured && !isAbsolute(configured)) throw new Error('FFMPEG must be an absolute path');
+  const candidates = configured ? [configured] : [
+    '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg',
+  ];
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, constants.X_OK);
+      return candidate;
+    } catch (error) {
+      if (!['ENOENT', 'EACCES'].includes(error.code)) throw error;
+    }
+  }
+  throw new Error('FFmpeg not found. Set FFMPEG to the absolute path to its executable.');
+}
+
 // A PNG is the screen at TO (default: the end of the recording). A GIF samples
 // FROM..TO at FPS frames per second and loops forever.
 async function render(cast, path, fps = 8, from = 0, to = Infinity, {scale = 1, background} = {}) {
@@ -169,6 +188,7 @@ async function render(cast, path, fps = 8, from = 0, to = Infinity, {scale = 1, 
   if (header.version !== 2 || !(fps >= 1 && fps <= 30)) throw new Error('Expected asciicast v2 and 1–30 fps');
   const end = Math.min(to, Math.max(header.duration || 0, events.at(-1)?.[0] || 0));
   if (!(from >= 0 && from <= end)) throw new Error(`FROM must be between 0 and ${end.toFixed(2)} seconds`);
+  const ffmpeg = gif ? await findFFmpeg() : null;
   const screen = await terminal(header.width, header.height, {scale, background});
   const dir = await mkdtemp(join(tmpdir(), 'arcade-frames-'));
   try {
@@ -187,7 +207,7 @@ async function render(cast, path, fps = 8, from = 0, to = Infinity, {scale = 1, 
       await draw(from + i / fps, join(dir, String(i).padStart(6, '0') + '.png'));
     }
     // Terminal frames change in patches: re-encode only the changed rectangle.
-    execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(fps),
+    execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-framerate', String(fps),
       '-i', join(dir, '%06d.png'), '-filter_complex_threads', '1', '-filter_complex',
       'split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=diff_mode=rectangle',
       '-loop', '0', path]);

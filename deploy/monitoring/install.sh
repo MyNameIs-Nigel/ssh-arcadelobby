@@ -11,14 +11,14 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [ "$(id -u)" -ne 0 ]; then
+if [[ "$(id -u)" -ne 0 ]]; then
 	echo "install.sh: must run as root (use sudo)" >&2
 	exit 1
 fi
 
 for f in replication-check.sh replication-alert.sh replication-check.service \
          replication-check.timer replication-check-alert.service replication-check.defaults; do
-	[ -r "$SRC/$f" ] || { echo "install.sh: missing $SRC/$f" >&2; exit 1; }
+	[[ -r "$SRC/$f" ]] || { echo "install.sh: missing $SRC/$f" >&2; exit 1; }
 done
 
 # Syntax-check before installing. Enabling a timer that runs a broken monitor is
@@ -35,7 +35,7 @@ install -m 0644 -o root -g root "$SRC/replication-check.service"       /etc/syst
 install -m 0644 -o root -g root "$SRC/replication-check.timer"         /etc/systemd/system/
 install -m 0644 -o root -g root "$SRC/replication-check-alert.service" /etc/systemd/system/
 
-if [ -e /etc/default/replication-check ]; then
+if [[ -e /etc/default/replication-check ]]; then
 	echo "==> /etc/default/replication-check exists, leaving it alone"
 else
 	echo "==> writing /etc/default/replication-check"
@@ -66,7 +66,7 @@ echo
 echo "==> status"
 systemctl list-timers replication-check.timer --no-pager || true
 echo
-if [ "$CHECK_RC" -ne 0 ]; then
+if [[ "$CHECK_RC" -ne 0 ]]; then
 	cat <<'EOF'
 WARNING: the check reported a problem on its test run (exit non-zero).
 The timer is enabled and will keep reporting it. Investigate before treating
