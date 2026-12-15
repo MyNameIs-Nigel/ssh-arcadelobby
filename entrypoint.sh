@@ -69,6 +69,15 @@ seed_host_key() {
 
 seed_host_key
 
+# Staging images (Dockerfile target `staging`) ship without litestream. A
+# replica URL handed to one of them is a misconfiguration — most likely a
+# staging build pointed at production config — so refuse to start rather than
+# fail later inside `litestream restore` or, worse, serve unreplicated.
+if [ -n "${LITESTREAM_REPLICA_URL:-}" ] && ! command -v litestream >/dev/null 2>&1; then
+	echo "entrypoint: FATAL — LITESTREAM_REPLICA_URL is set but this image has no litestream (staging build?); refusing to start" >&2
+	exit 1
+fi
+
 # Dev mode: no replica configured, skip straight to the app with a loud log
 # line. Local dev and CI must never require AWS credentials.
 if [ -z "${LITESTREAM_REPLICA_URL:-}" ]; then
