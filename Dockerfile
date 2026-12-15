@@ -49,7 +49,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s 
         -o /out/litestream github.com/benbjohnson/litestream/cmd/litestream
 
 # ---- Runtime stage ----------------------------------------------------------
-FROM alpine:3.25
+FROM alpine:3.25 AS runtime
 
 # apk upgrade: the alpine tag is rebuilt on upstream's schedule, not ours, so
 # a fixed package (libcrypto3 3.5.9-r2, say) can sit unshipped for weeks
@@ -60,10 +60,8 @@ RUN apk upgrade --no-cache && \
     addgroup -g 65532 nonroot && \
     adduser -D -H -u 65532 -G nonroot nonroot
 
-COPY --from=litestream /out/litestream /usr/local/bin/litestream
 COPY --from=build /out/ssh-arcadelobby /app/ssh-arcadelobby
 COPY --from=build --chown=65532:65532 /out/data-dir /var/lib/arcade
-COPY etc/litestream.yml /etc/litestream.yml
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod 755 /entrypoint.sh
 
@@ -78,6 +76,28 @@ ENV ARCADE_LISTEN_PORT=2222 \
 EXPOSE 2222
 
 VOLUME ["/var/lib/arcade"]
+
+# ---- Staging target: no Litestream ------------------------------------------
+# `docker build --target staging`, used only by .github/workflows/staging.yml
+# for the ARM64 staging host (ssh-arcadelobby/deploy/staging/). Staging keeps
+# its saves on a local volume and never replicates, so this image ships without
+# the litestream binary, its config: smaller to pull and
+# store on a tiny instance, and nothing in it can reach S3. The entrypoint's
+# no-replica path runs the game directly, and refuses to start if a replica URL
+# is ever set for an image that cannot replicate.
+FROM runtime AS staging
+
+USER nonroot:nonroot
+
+ENTRYPOINT ["/entrypoint.sh"]
+
+# ---- Production target (the default: keep this the LAST stage) ---------------
+# Release and CI builds name no --target, so they get this stage: the runtime
+# above plus litestream and its config (docs/06 durability pattern).
+FROM runtime AS production
+
+COPY --from=litestream /out/litestream /usr/local/bin/litestream
+COPY etc/litestream.yml /etc/litestream.yml
 
 USER nonroot:nonroot
 

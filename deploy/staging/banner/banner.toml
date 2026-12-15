@@ -1,0 +1,9 @@
+# Staging lobby notice — seeded once by scripts/deploy/staging-host-setup.sh to
+# /srv/ssharcade/banner/banner.toml and mounted at /etc/arcade/banner/.
+# Hot-reloaded; after the first seed, edit the copy on the host.
+enabled = true
+level = "warning"
+title = "STAGING"
+message = """
+Unreleased builds from main. Saves are not backed up and may be reset at any time.
+"""

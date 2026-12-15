@@ -1,0 +1,200 @@
+# Staging fleet: staging.ssharcade.dev, one ARM64 EC2 host (t4g.nano, 512 MiB).
+#
+# Deployed copy lives at /srv/ssharcade/docker-compose.yml on the staging host;
+# deploy/staging/README.md has the bootstrap. Images come from each repo's
+# .github/workflows/staging.yml, which builds the Dockerfile's `staging` target
+# (no Litestream) for linux/arm64 on every successful CI run on main and pins
+# the digest in /srv/ssharcade/.env.
+#
+# This is a standalone file, not an overlay on ../docker-compose.yml, on
+# purpose: an overlay would inherit every future production addition (S3
+# replica URLs, Caddy, monitoring) by default. scripts/ci/check-staging.py
+# enforces what staging must and must not contain. Differences from production:
+#   - linux/arm64 only, staging-target images (`:staging`, then pinned digests)
+#   - NO replication: no Litestream binary in the images, no replica URL, every
+#     *_REQUIRE_REPLICATION guard off, and no AWS access of any kind. Saves live
+#     only in the named volumes below and may be reset at any time.
+#   - NO `web` (Caddy), no player-count API (ARCADE_STATS_PATH unset, no
+#     arcade-stats volume), no edge network
+#   - games sit on an internal-only network: no internet egress at all (they
+#     needed it only for S3). The router alone also joins `public`, the network
+#     its port 22 is published through.
+#   - farm runs with the built-in fixture denylist unless FARM_MODERATION_PATH
+#     is set in .env; in fixture mode it refuses player-set farm names
+#   - memory/connection limits, GOMEMLIMIT and GOMAXPROCS sized for 512 MiB
+#   - the staging banner (deploy/staging/banner/) instead of production's
+#   - BULLETIN_OWNER_FINGERPRINT must be set in .env (bulletin refuses to boot
+#     without one outside dev mode)
+name: ssharcade-staging
+
+# Shared by every service. Each service also sets its own mem_limit and
+# GOMEMLIMIT (a soft target kept ~20% under the hard limit so the Go GC works
+# harder before the kernel OOM-kills the container).
+x-hardened: &hardened
+  platform: linux/arm64
+  restart: unless-stopped
+  stop_grace_period: 45s # games flush saves within 30s on SIGTERM
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 128
+  cpus: 1.0
+  logging:
+    driver: json-file
+    options:
+      max-size: 5m
+      max-file: "2"
+
+services:
+  router:
+    <<: *hardened
+    image: ${ROUTER_IMAGE:-ghcr.io/mynameis-nigel/ssh-arcadelobby:staging}
+    ports:
+      - "22:2222" # host 22 -> container 2222; admin sshd is moved off 22
+    environment:
+      ARCADE_ALLOW_GUESTS: "true"
+      ARCADE_MAX_CONNECTIONS: "48"
+      ARCADE_MAX_GUEST_SESSIONS: "12"
+      ARCADE_MAX_GUEST_SESSIONS_PER_IP: "3"
+      ARCADE_MAX_PENDING_AUTH: "16"
+      ARCADE_AUTH_TIMEOUT: "60s"
+      ARCADE_LISTEN_PORT: "2222"
+      ARCADE_HOST_KEY_PATH: /var/lib/arcade/ssh_host_key
+      ARCADE_HOST_KEY_SOURCE: /etc/arcade/hostkey/ssh_host_key
+      ARCADE_PROXY_KEY_PATH: /run/secrets/proxy_key
+      ARCADE_GAMES_PATH: /etc/arcade/games.toml
+      ARCADE_BANNER_PATH: /etc/arcade/banner/banner.toml
+      ARCADE_DB_PATH: /var/lib/arcade/arcade.db
+      ARCADE_REQUIRE_REPLICATION: "false"
+      GOMEMLIMIT: 40MiB
+      GOMAXPROCS: "1"
+    volumes:
+      - arcade-router-data:/var/lib/arcade
+      # Same mounts as production. games.toml is rewritten in place (same
+      # inode) by remote-deploy-staging.sh; banner is a directory mount so any
+      # host-side edit pattern is picked up by the hot reload.
+      - ./games.toml:/etc/arcade/games.toml:ro
+      - ./banner:/etc/arcade/banner:ro
+      - ./private/keys/router:/etc/arcade/hostkey:ro
+    secrets: [proxy_key]
+    networks: [public, ssharcade]
+    mem_limit: 48m
+
+  farm:
+    <<: *hardened
+    image: ${FARM_IMAGE:-ghcr.io/mynameis-nigel/ssh-farm:staging}
+    environment:
+      FARM_ALLOW_GUESTS: "true"
+      FARM_LISTEN_PORT: "2222"
+      FARM_HOST_KEY_PATH: /var/lib/farm/ssh_host_key
+      FARM_HOST_KEY_SOURCE: /etc/farm/hostkey/ssh_host_key
+      FARM_DB_PATH: /var/lib/farm/farm.db
+      FARM_MAX_CONNECTIONS: "32"
+      FARM_RATE_LIMIT_PER_SECOND: "50" # every session arrives from the router's IP
+      FARM_PROXY_KEYS_PATH: /etc/farm/proxy_keys
+      # Empty = built-in fixture (invented tokens only): farm logs it loudly
+      # and refuses player-set names. To test real moderation, place a
+      # staging list at /srv/ssharcade/private/farm/denylist.toml and set
+      # FARM_MODERATION_PATH=/etc/farm/moderation/denylist.toml in .env.
+      # Never copy the production list here.
+      FARM_MODERATION_PATH: ${FARM_MODERATION_PATH:-}
+      FARM_REQUIRE_MODERATION: "false"
+      FARM_REQUIRE_REPLICATION: "false"
+      GOMEMLIMIT: 64MiB
+      GOMAXPROCS: "1"
+    volumes:
+      - farm-data:/var/lib/farm
+      - ./private/keys/farm:/etc/farm/hostkey:ro
+      - ./proxy_keys:/etc/farm/proxy_keys:ro # PUBLIC half of the router's proxy key
+      - ./private/farm:/etc/farm/moderation:ro
+    networks: [ssharcade]
+    mem_limit: 80m
+
+  moonminer:
+    <<: *hardened
+    image: ${MOONMINER_IMAGE:-ghcr.io/mynameis-nigel/ssh-moonminer:staging}
+    environment:
+      MOONMINER_ALLOW_GUESTS: "true"
+      MOONMINER_LISTEN_PORT: "2222"
+      MOONMINER_HOST_KEY_PATH: /var/lib/moonminer/ssh_host_key
+      MOONMINER_HOST_KEY_SOURCE: /etc/moonminer/hostkey/ssh_host_key
+      MOONMINER_DB_PATH: /var/lib/moonminer/moonminer.db
+      MOONMINER_MAX_CONNECTIONS: "32"
+      MOONMINER_RATE_LIMIT_PER_SECOND: "50"
+      MOONMINER_PROXY_KEYS_PATH: /etc/moonminer/proxy_keys
+      MOONMINER_REQUIRE_REPLICATION: "false"
+      GOMEMLIMIT: 52MiB
+      GOMAXPROCS: "1"
+    volumes:
+      - moonminer-data:/var/lib/moonminer
+      - ./private/keys/moonminer:/etc/moonminer/hostkey:ro
+      - ./proxy_keys:/etc/moonminer/proxy_keys:ro
+    networks: [ssharcade]
+    mem_limit: 64m
+
+  chess:
+    <<: *hardened
+    image: ${CHESS_IMAGE:-ghcr.io/mynameis-nigel/ssh-chess:staging}
+    environment:
+      CHESS_LISTEN_PORT: "2222"
+      CHESS_HOST_KEY_PATH: /var/lib/chess/ssh_host_key
+      CHESS_HOST_KEY_SOURCE: /etc/chess/hostkey/ssh_host_key
+      CHESS_DB_PATH: /var/lib/chess/chess.db
+      CHESS_MAX_CONNECTIONS: "32"
+      CHESS_MAX_SPECTATORS: "8"
+      CHESS_RATE_LIMIT_PER_SECOND: "50"
+      # Without this every bridged player collapses onto the router's identity.
+      CHESS_PROXY_KEYS_PATH: /etc/chess/proxy_keys
+      CHESS_REQUIRE_REPLICATION: "false"
+      GOMEMLIMIT: 52MiB
+      GOMAXPROCS: "1"
+    volumes:
+      - chess-data:/var/lib/chess
+      - ./private/keys/chess:/etc/chess/hostkey:ro
+      - ./proxy_keys:/etc/chess/proxy_keys:ro
+    networks: [ssharcade]
+    mem_limit: 64m
+
+  bulletin:
+    <<: *hardened
+    image: ${BULLETIN_IMAGE:-ghcr.io/mynameis-nigel/ssh-bulletin:staging}
+    environment:
+      BULLETIN_LISTEN_PORT: "2222"
+      BULLETIN_HOST_KEY_PATH: /var/lib/bulletin/ssh_host_key
+      BULLETIN_HOST_KEY_SOURCE: /etc/bulletin/hostkey/ssh_host_key
+      BULLETIN_DB_PATH: /var/lib/bulletin/bulletin.db
+      BULLETIN_OWNER_FINGERPRINT: ${BULLETIN_OWNER_FINGERPRINT:?set BULLETIN_OWNER_FINGERPRINT in /srv/ssharcade/.env}
+      BULLETIN_MAX_CONNECTIONS: "32"
+      BULLETIN_RATE_LIMIT_PER_SECOND: "50"
+      BULLETIN_PROXY_KEYS_PATH: /etc/bulletin/proxy_keys
+      BULLETIN_REQUIRE_REPLICATION: "false"
+      GOMEMLIMIT: 40MiB
+      GOMAXPROCS: "1"
+    volumes:
+      - bulletin-data:/var/lib/bulletin
+      - ./private/keys/bulletin:/etc/bulletin/hostkey:ro
+      - ./proxy_keys:/etc/bulletin/proxy_keys:ro
+    networks: [ssharcade]
+    mem_limit: 48m
+
+networks:
+  # Router <-> games only. internal: no route off the host.
+  ssharcade:
+    internal: true
+  # The router's published port 22. Nothing else joins it.
+  public: {}
+
+volumes:
+  arcade-router-data: {}
+  farm-data: {}
+  moonminer-data: {}
+  chess-data: {}
+  bulletin-data: {}
+
+secrets:
+  proxy_key:
+    file: ./secrets/proxy_key

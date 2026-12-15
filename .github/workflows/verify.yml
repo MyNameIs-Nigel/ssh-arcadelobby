@@ -78,3 +78,23 @@ jobs:
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max,ignore-error=true
       - run: scripts/ci/smoke-image.sh ssh-arcadelobby:ci 0.0.0-ci
+      - name: build staging target (no push)
+        # The Dockerfile's `staging` target (no Litestream) is what the ARM64
+        # staging host runs; staging.yml publishes it after CI passes on main.
+        if: matrix.arch == 'arm64'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: staging
+          platforms: linux/arm64
+          load: true
+          provenance: false
+          tags: ssh-arcadelobby:staging-ci
+          build-args: |
+            VERSION=staging.0000000
+          cache-from: |
+            type=gha,scope=staging-arm64
+            type=gha,scope=image-arm64
+      - name: staging image check
+        if: matrix.arch == 'arm64'
+        run: scripts/ci/check-staging-image.sh ssh-arcadelobby:staging-ci staging.0000000

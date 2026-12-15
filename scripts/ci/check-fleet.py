@@ -6,9 +6,8 @@ import sys
 import tomllib
 
 
-def main(compose_path, registry_path):
-    services = json.loads(Path(compose_path).read_text())["services"]
-    registry = tomllib.loads(Path(registry_path).read_text())
+def check_registry(services, registry):
+    """Every registry entry must name a game service the router can reach."""
     router_networks = services["router"]["networks"]
 
     for game in registry["games"]:
@@ -22,6 +21,11 @@ def main(compose_path, registry_path):
         if port != listen_port:
             sys.exit(f"{game['id']}: registry port {port} differs from {host} port {listen_port}")
 
+
+def main(compose_path, registry_path):
+    services = json.loads(Path(compose_path).read_text())["services"]
+    registry = tomllib.loads(Path(registry_path).read_text())
+    check_registry(services, registry)
     print(services["web"]["image"])
 
 

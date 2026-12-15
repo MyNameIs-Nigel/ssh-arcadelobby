@@ -1,0 +1,190 @@
+name: Staging
+
+# Every commit on main that passes CI is built as the Dockerfile's `staging`
+# target (no Litestream) for linux/arm64 and deployed to the staging host
+# (staging.ssharcade.dev) through SSM. Production is untouched: it still
+# deploys only from published releases (release.yml). A router deploy also
+# ships the staging fleet config (deploy/staging/docker-compose.yml and
+# deploy/games.toml) and converges every service on it.
+#
+# Operator setup (once per repository): a `staging` environment with the
+# variables STAGING_DEPLOY_ROLE (IAM role ARN in the staging AWS account,
+# trusted for this repo's `staging` environment via GitHub OIDC),
+# STAGING_INSTANCE_ID and STAGING_AWS_REGION. They are deliberately NOT the
+# production ARCADE_* names: environment variables fall back to repository
+# variables, so reusing a name could aim a staging run at production. Until
+# they are set, the image is still published and the deploy job is a no-op.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: # redeploy, or put another branch on staging by hand
+
+# Queue rather than cancel: an SSM command keeps running on the host even if
+# its workflow is cancelled. The host lock in remote-deploy-staging.sh
+# serializes the whole fleet; GitHub keeps only the newest pending run.
+concurrency:
+  group: staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: ghcr.io/mynameis-nigel/ssh-arcadelobby
+  SERVICE: router
+
+jobs:
+  publish:
+    name: build staging image (arm64)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - id: meta
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=staging.${sha:0:12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the staging target
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: staging
+          platforms: linux/arm64
+          load: true
+          provenance: false
+          tags: ${{ env.IMAGE_NAME }}:staging-candidate
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+          cache-from: |
+            type=gha,scope=staging-arm64
+            type=gha,scope=image-arm64
+          cache-to: type=gha,scope=staging-arm64,mode=max,ignore-error=true
+      - name: Check the staging image
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: scripts/ci/check-staging-image.sh "$IMAGE_NAME:staging-candidate" "$VERSION"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Same builder, same inputs: every layer comes from the build above.
+      # Staging tags only — never latest, vX.Y.Z or production.
+      - id: push
+        name: Push the checked image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: staging
+          platforms: linux/arm64
+          provenance: false
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:staging
+            ${{ env.IMAGE_NAME }}:staging-${{ steps.meta.outputs.sha }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=staging-arm64
+
+  deploy:
+    name: deploy to staging
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - id: config
+        name: Check staging deploy settings
+        env:
+          ROLE: ${{ vars.STAGING_DEPLOY_ROLE }}
+          INSTANCE_ID: ${{ vars.STAGING_INSTANCE_ID }}
+          REGION: ${{ vars.STAGING_AWS_REGION }}
+        run: |
+          if [[ -n "$ROLE" && -n "$INSTANCE_ID" && -n "$REGION" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Staging deploy skipped: set STAGING_DEPLOY_ROLE, STAGING_INSTANCE_ID and STAGING_AWS_REGION on the staging environment."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          role-to-assume: ${{ vars.STAGING_DEPLOY_ROLE }}
+          aws-region: ${{ vars.STAGING_AWS_REGION }}
+      - name: Deploy through SSM
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          INSTANCE_ID: ${{ vars.STAGING_INSTANCE_ID }}
+          IMAGE: ${{ env.IMAGE_NAME }}@${{ needs.publish.outputs.digest }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg script "$(base64 -w0 scripts/deploy/remote-deploy-staging.sh)" \
+            --arg service "$SERVICE" --arg image "$IMAGE" --arg version "$VERSION" \
+            --arg compose "$(base64 -w0 deploy/staging/docker-compose.yml)" \
+            --arg games "$(base64 -w0 deploy/games.toml)" \
+            '{executionTimeout: ["900"], commands: [
+              "set -eu",
+              "script=$(mktemp)",
+              "trap \"rm -f $script\" EXIT",
+              "printf %s \($script) | base64 -d > \"$script\"",
+              "SERVICE=\($service) IMAGE=\($image) VERSION=\($version) COMPOSE_B64=\($compose) GAMES_B64=\($games) sh \"$script\""
+            ]}' > params.json
+          command_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --timeout-seconds 600 \
+            --comment "staging $SERVICE $VERSION" \
+            --parameters file://params.json \
+            --query Command.CommandId --output text)
+          for _ in $(seq 1 90); do
+            status=$(aws ssm get-command-invocation --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || true)
+            case "$status" in
+              Success|Cancelled|TimedOut|Failed|Cancelling) break ;;
+            esac
+            sleep 10
+          done
+          aws ssm get-command-invocation --command-id "$command_id" \
+            --instance-id "$INSTANCE_ID" \
+            --query '{Status:Status,Out:StandardOutputContent,Err:StandardErrorContent}' \
+            --output json | tee result.json
+          status=$(jq -r .Status result.json)
+          {
+            echo "### Staging: $SERVICE $VERSION"
+            echo
+            echo "- Image: \`$IMAGE\`"
+            echo "- SSM command: \`$command_id\` ($status)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$status" = Success
