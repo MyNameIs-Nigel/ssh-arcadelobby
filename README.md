@@ -25,6 +25,29 @@ ssh ssharcade.dev
   <a href="https://github.com/MyNameIs-Nigel/ssh-bulletin">Bulletin</a>
 </p>
 
+## Jump straight into a game
+
+Run `ssh -t ssharcade.dev moon` to start Moon Miner. OpenSSH needs `-t` to
+request an interactive terminal when you supply a command. To use
+`ssh ssharcade.dev moon` without the flag, add this to `~/.ssh/config`:
+
+```sshconfig
+Host ssharcade.dev
+    RequestTTY yes
+```
+
+| Game | Accepted commands |
+| --- | --- |
+| Moon Miner | `moon`, `moonminer` |
+| Idle Farmer | `farm` |
+| GAMBIT | `chess` |
+| Bulletin | `bulletin` |
+
+Commands are case-insensitive. Every registered game ID works and takes
+priority over aliases. Guest restrictions and alpha warnings still apply.
+Unknown or unavailable games show a message in the lobby. Quitting a game
+returns you to the lobby on the same connection.
+
 ## From GitHub to EC2
 
 > [!NOTE]

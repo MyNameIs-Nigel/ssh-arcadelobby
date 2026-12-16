@@ -348,9 +348,27 @@ func (m *Model) moveCursor(delta int) {
 	}
 }
 
+// SelectCommand applies a single SSH game selection before the first render.
+// Registry IDs take precedence over shortcuts. Only a ready game sets KindPlay.
+func (m Model) SelectCommand(command string) Model {
+	name := strings.ToLower(strings.TrimSpace(command))
+	for i, game := range m.games {
+		if game.ID == name {
+			m.cursor = i
+			selected, _ := m.activate()
+			return selected
+		}
+	}
+	if name == "moon" {
+		return m.SelectCommand("moonminer")
+	}
+	m.setFlash("UNKNOWN GAME — CHOOSE FROM THE MENU")
+	return m
+}
+
 // activate launches the selected game — or flashes when it is offline
 // (offline rows stay selectable, Enter just refuses politely).
-func (m Model) activate() (tea.Model, tea.Cmd) {
+func (m Model) activate() (Model, tea.Cmd) {
 	if m.cursor < 0 || m.cursor >= len(m.games) {
 		return m, nil
 	}
@@ -392,7 +410,7 @@ func (m Model) confirmAlpha() (tea.Model, tea.Cmd) {
 	return m.launchGame(g.Game)
 }
 
-func (m Model) launchGame(g registry.Game) (tea.Model, tea.Cmd) {
+func (m Model) launchGame(g registry.Game) (Model, tea.Cmd) {
 	current, err := registry.Playable(m.src.Games(), g.ID, m.guest)
 	if err != nil {
 		m.setFlash(err.Error())
