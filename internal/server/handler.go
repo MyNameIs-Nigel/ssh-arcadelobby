@@ -67,9 +67,11 @@ func (srv *Server) handle(s ssh.Session) {
 		logger.Info("lobby session end", "duration", time.Since(start).Round(time.Second))
 	}()
 
+	command := s.RawCommand()
 	var flash string
 	for {
-		res := srv.runLobby(s, pump, wp, id, prefs, flash)
+		res := srv.runLobby(s, pump, wp, id, prefs, flash, command)
+		command = "" // Returning from a game always opens the menu.
 		flash = ""
 
 		switch res.Kind {
@@ -155,7 +157,7 @@ func (srv *Server) handle(s ssh.Session) {
 // ended. Mirrors what wish's bubbletea middleware does internally
 // (bubbletea.MakeOptions), plus the Windows-host PTY fixes, with input
 // coming from the pump instead of the raw session.
-func (srv *Server) runLobby(s ssh.Session, pump *inputPump, wp *winchPump, id identity.Identity, prefs lobby.AlphaPrefs, flash string) lobby.Result {
+func (srv *Server) runLobby(s ssh.Session, pump *inputPump, wp *winchPump, id identity.Identity, prefs lobby.AlphaPrefs, flash, command string) lobby.Result {
 	pty, _, _ := s.Pty()
 
 	pr, pw := io.Pipe()
@@ -186,6 +188,13 @@ func (srv *Server) runLobby(s ssh.Session, pump *inputPump, wp *winchPump, id id
 	}
 	model := lobby.New(srv.registry, srv.banner, poke, bannerPoke, id.Fingerprint, prefs,
 		pty.Window.Width, pty.Window.Height, srv.cfg.LobbyIdleTimeout, opts...)
+
+	if command != "" {
+		model = model.SelectCommand(command)
+		if model.Result().Kind == lobby.KindPlay {
+			return model.Result()
+		}
+	}
 
 	envs := teaSessionEnvironment(s.Environ(), pty.Term)
 	progOpts := []tea.ProgramOption{

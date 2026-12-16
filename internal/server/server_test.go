@@ -171,6 +171,11 @@ type player struct {
 
 func dialPlayer(t *testing.T, addr, user string, signer gossh.Signer) *player {
 	t.Helper()
+	return dialPlayerCommand(t, addr, user, signer, "")
+}
+
+func dialPlayerCommand(t *testing.T, addr, user string, signer gossh.Signer, command string) *player {
+	t.Helper()
 	client, err := gossh.Dial("tcp", addr, clientConfig(user, signer))
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +195,12 @@ func dialPlayer(t *testing.T, addr, user string, signer gossh.Signer) *player {
 	if err := sess.RequestPty("xterm-256color", 24, 80, gossh.TerminalModes{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := sess.Shell(); err != nil {
+	if command == "" {
+		err = sess.Shell()
+	} else {
+		err = sess.Start(command)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return &player{sess: sess, stdin: stdin, out: out}
@@ -248,13 +258,13 @@ func TestRejectsSessionWithoutPTY(t *testing.T) {
 	}
 	var out bytes.Buffer
 	sess.Stdout = &out
-	if err := sess.Run(""); err != nil {
+	if err := sess.Run("moon"); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	if !strings.Contains(out.String(), "interactive terminal") {
 		t.Fatalf("expected PTY hint, got %q", out.String())
 	}
-	if !strings.Contains(out.String(), "ssh -t ssharcade.dev") {
+	if !strings.Contains(out.String(), "ssh -t ssharcade.dev moon") {
 		t.Fatalf("expected current SSH address, got %q", out.String())
 	}
 	if strings.Contains(out.String(), "play."+"ssharcade.dev") {
@@ -300,6 +310,25 @@ func TestEnterOnOfflineGameFlashesAndMenuSurvives(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitContains(t, p, "Thanks for playing")
+}
+
+func TestDirectGameReturnsToLobby(t *testing.T) {
+	fake := testutil.StartFakeGame(t, func(_ *testutil.SessionRecord, ch gossh.Channel) int {
+		_, _ = io.WriteString(ch, "DIRECT-GAME-READY")
+		_, _ = io.CopyN(io.Discard, ch, 1)
+		return 0
+	})
+	_, reg, addr := testArcade(t, map[string]string{"moonminer": fake.Addr}, nil)
+	waitOnline(t, reg, "moonminer")
+	p := dialPlayerCommand(t, addr, "Scout", testSigner(t), "moon")
+	waitContains(t, p, "DIRECT-GAME-READY")
+	if strings.Contains(p.out.Plain(), "MOONMINER GAME") {
+		t.Fatal("menu rendered before direct launch")
+	}
+	if _, err := io.WriteString(p.stdin, "x"); err != nil {
+		t.Fatal(err)
+	}
+	waitContains(t, p, "MOONMINER GAME")
 }
 
 // TestLobbyBridgesToGameAndBack is the full loop: menu → Enter on an online
