@@ -7,6 +7,10 @@ on:
         description: The release job will build and smoke-test its own candidate.
         type: boolean
         default: false
+    secrets:
+      DOCKER_PAT:
+        description: Docker Hub token for signed-in pulls; optional.
+        required: false
 
 permissions:
   contents: read
@@ -16,6 +20,8 @@ jobs:
     name: Linux and fleet configuration
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      HAVE_DOCKER_PAT: ${{ secrets.DOCKER_PAT != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +37,15 @@ jobs:
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install github.com/rhysd/actionlint/cmd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # Signed-in pulls avoid Docker Hub's anonymous rate limit (base images,
+      # buildkit, binfmt, caddy). Skipped where the secret is absent, such as
+      # fork and Dependabot pull requests, which then pull anonymously.
+      - name: Sign in to Docker Hub
+        if: env.HAVE_DOCKER_PAT == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PAT }}
       - run: bash scripts/ci/verify.sh release # image job handles Docker separately
 
   windows:
@@ -55,12 +70,22 @@ jobs:
         arch: [amd64, arm64]
     env:
       IMAGE_PLATFORM: linux/${{ matrix.arch }}
+      HAVE_DOCKER_PAT: ${{ secrets.DOCKER_PAT != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Signed-in pulls avoid Docker Hub's anonymous rate limit (base images,
+      # buildkit, binfmt, caddy). Skipped where the secret is absent, such as
+      # fork and Dependabot pull requests, which then pull anonymously.
+      - name: Sign in to Docker Hub
+        if: env.HAVE_DOCKER_PAT == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PAT }}
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         if: matrix.arch == 'arm64'
         with:
