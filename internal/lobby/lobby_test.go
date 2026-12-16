@@ -655,3 +655,44 @@ func stripANSI(s string) string {
 	}
 	return b.String()
 }
+
+func TestSelectCommand(t *testing.T) {
+	src := &fakeSource{}
+	for _, id := range []string{"farm", "moonminer", "chess", "bulletin", "future"} {
+		src.games = append(src.games, registry.GameStatus{Game: registry.Game{ID: id}, Online: true})
+	}
+	m := newFixture(t, src).model
+	for command, want := range map[string]string{
+		" Moon ": "moonminer", "moonminer": "moonminer",
+		"farm":     "farm",
+		"chess":    "chess",
+		"bulletin": "bulletin", "future": "future",
+	} {
+		got := m.SelectCommand(command).Result()
+		if got.Kind != KindPlay || got.Game.ID != want {
+			t.Errorf("%q: got %+v, want %s", command, got, want)
+		}
+	}
+	for _, command := range []string{"unknown", "moon farm", "moon; echo", "gambit", "farmer", "bbs"} {
+		got := m.SelectCommand(command)
+		if got.Result().Kind != KindNone || !strings.Contains(got.flash, "UNKNOWN GAME") {
+			t.Errorf("%q: expected unknown game notice", command)
+		}
+	}
+}
+
+func TestSelectCommandHonorsGamePolicy(t *testing.T) {
+	src := twoGames()
+	src.games[0].AlphaWarning = true
+	m := newFixture(t, src).model
+	if got := m.SelectCommand("moon"); got.Result().Kind != KindNone || !got.alphaOpen {
+		t.Fatal("direct selection bypassed alpha warning")
+	}
+	if got := m.SelectCommand("farm"); got.Result().Kind != KindNone || got.flash != registry.ErrUnavailable.Error() {
+		t.Fatal("direct selection bypassed offline check")
+	}
+	guest := newFixture(t, src, WithGuest()).model.SelectCommand("moon")
+	if guest.Result().Kind != KindNone || guest.alphaOpen || guest.flash != registry.ErrKeyRequired.Error() {
+		t.Fatal("direct selection bypassed guest restrictions")
+	}
+}
