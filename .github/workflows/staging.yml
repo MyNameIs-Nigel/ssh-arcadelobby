@@ -38,9 +38,15 @@ env:
 jobs:
   publish:
     name: build staging image (arm64)
+    # Only a successful CI run for a push to this repository may reach the
+    # privileged jobs below: a fork's pull request runs CI with event
+    # pull_request, and its head repository is the fork, so neither its code
+    # nor its head_sha is ever checked out here.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
