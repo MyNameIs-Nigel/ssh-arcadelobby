@@ -20,6 +20,8 @@ permissions:
 jobs:
   verify:
     uses: ./.github/workflows/verify.yml
+    secrets:
+      DOCKER_PAT: ${{ secrets.DOCKER_PAT }}
 
   lint:
     name: golangci-lint
